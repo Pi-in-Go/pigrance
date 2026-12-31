@@ -53,6 +53,8 @@ export interface Production {
   round: number;
   // Crew id to run id, "sending <time>" while the message is on its way, or "done".
   runs: Record<string, string>;
+  // The port of the PiG Roam those runs are in. Another one with this project open does not know them.
+  at?: string;
   note: string;
   change: string;
   resumed: boolean;
@@ -208,12 +210,19 @@ export class Producer {
       const status = await this.runs();
       for (const { id, game } of active) {
         if (store.cwd !== cwd) return;
+        if (await this.elsewhere(cwd, game)) continue;
         if (game.stage === "verify") await this.verify(cwd, id, game);
         else await this.work(cwd, id, game, status);
       }
     } finally {
       this.busy = false;
     }
+  }
+  // Another PiG Roam looks after this game for as long as it is open.
+  private async elsewhere(cwd: string, { at }: Production) {
+    if (!at || at === location.port) return false;
+    const health = `http://127.0.0.1:${Number(at)}/api/health`;
+    return (await run(this.shell, cwd, `curl -sf -m 2 ${health}`)).exitCode === 0;
   }
   // Run ids start over when Roam restarts, so a run only counts for the worker it belongs to.
   private async runs() {
@@ -240,7 +249,7 @@ export class Producer {
           await this.pause(id, p, note, saved);
           return;
         }
-        const marked = { ...p, runs: { ...p.runs, [w.id]: `sending ${Date.now()}` } };
+        const marked = { ...p, at: location.port, runs: { ...p.runs, [w.id]: `sending ${Date.now()}` } };
         if (!(await this.save(id, marked, saved))) return;
         p = { ...marked, runs: { ...marked.runs, [w.id]: await this.send(cwd, w, p) } };
         if (!(await this.save(id, p, marked))) return;
@@ -383,6 +392,7 @@ export class Producer {
         ),
       ),
       status: "working",
+      at: location.port,
       note: "",
       resumed: true,
     }));

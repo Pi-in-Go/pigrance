@@ -29,7 +29,9 @@ Games are plain web folders in `games/<name>/`.
 ./scripts/launch-roam.sh --share
 ```
 
-This serves the studio to your network. Open the owner link it prints on this computer, press your badge at the bottom left and choose **Invite a coworker**. Each link lets one person in, once, within a week. They only need a browser.
+This serves the studio to your network and opens your own window in Chrome, or in your default browser without it. The PiG Roam app cannot open a shared studio, so quit it first. Leave the terminal open: Ctrl-C there ends the studio for everyone. To reopen your window, run the same command in another terminal.
+
+Press your badge at the bottom left and choose **Invite a coworker**. Each link lets one person in, once, within a week. They only need a browser.
 
 Coworkers see each other walk around, and do what you do: greenlight, play and change games, hire, talk to workers and stop them. Some things stay with the owner: files and commits, terminals, models and settings.
 

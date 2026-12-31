@@ -14,9 +14,19 @@ ln -sfn "$REPO_DIR/kit" "$AGENT_DIR/skills/game-kit"
 
 # The standalone harnesses ship different SDKs. Give each the same model
 # definitions but never load the studio's Go extensions into another SDK.
-if [[ ! -e "$BIN_DIR/pig" && ! -L "$BIN_DIR/pig" ]]; then
-  ln -s "$(command -v pig)" "$BIN_DIR/pig"
-fi
+real_pig="$(PATH=":$PATH:" && PATH="${PATH//:$BIN_DIR:/:}" && command -v pig)"
+[[ "$real_pig" != "$BIN_DIR/pig" ]] || { echo "Install pig first." >&2; exit 1; }
+# A chat remembers the tools of the harness that ran it last, and harnesses name theirs differently. Name the
+# tools of those that would otherwise come back without any after a change of harness.
+FILE_TOOLS=read,bash,edit,write,grep,find,ls
+launcher=$(mktemp "$BIN_DIR/.launch.XXXXXX")
+cat >"$launcher" <<EOF
+#!/bin/bash
+if [[ " \$* " == *" -p "* ]]; then set -- --tools $FILE_TOOLS,studio_report,studio_roster "\$@"; fi
+exec "$real_pig" "\$@"
+EOF
+chmod 0755 "$launcher"
+mv -f "$launcher" "$BIN_DIR/pig"
 for harness in pig-codex pig-opencode pig-hermes pig-atelier pig-dsh; do
   source_bin="$HOME/.local/bin/$harness"
   [[ -x "$source_bin" ]] || continue
@@ -37,7 +47,9 @@ for harness in pig-codex pig-opencode pig-hermes pig-atelier pig-dsh; do
   fi
   # Replace the launcher atomically; never write through a binary symlink.
   launcher=$(mktemp "$BIN_DIR/.launch.XXXXXX")
-  printf '#!/bin/bash\nexport PIG_CODING_AGENT_DIR=%q\nexec %q "$@"\n' "$agent" "$source_bin" > "$launcher"
+  tools=""
+  [[ "$harness" != pig-atelier ]] || tools=" --tools $FILE_TOOLS"
+  printf '#!/bin/bash\nexport PIG_CODING_AGENT_DIR=%q\nexec %q%s "$@"\n' "$agent" "$source_bin" "$tools" > "$launcher"
   chmod 0755 "$launcher"
   mv -f "$launcher" "$BIN_DIR/$harness"
 done
@@ -56,7 +68,8 @@ cat >"$launcher" <<EOF
 set -euo pipefail
 export PIG_CODING_AGENT_DIR="$AGENT_DIR"
 export PATH="$BIN_DIR:\$PATH"
-exec "$BIN_DIR/pig" --piglet "$REPO_DIR/lumon-worker.yaml" "\$@"
+exec "$real_pig" --piglet "$REPO_DIR/lumon-worker.yaml" \\
+  --tools $FILE_TOOLS,studio_report,studio_roster "\$@"
 EOF
 chmod 0755 "$launcher"
 mv -f "$launcher" "$BIN_DIR/pig-lumon"

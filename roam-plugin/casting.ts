@@ -8,6 +8,8 @@ interface Breed {
   coat: Coat;
   style: Style;
   nature: string;
+  // Has no file or shell tools when Roam runs it, so it can talk but not build.
+  talksOnly?: true;
 }
 const breeds: Record<string, Breed> = {
   "pig-lumon": { coat: "Jade", style: "Classic", nature: "courteous, loyal and dry, a model employee" },
@@ -20,7 +22,12 @@ const breeds: Record<string, Breed> = {
   },
   "pig-hermes": { coat: "Lilac", style: "Wings", nature: "quick, upbeat and talkative, a born messenger" },
   "pig-opencode": { coat: "Honey", style: "Cap", nature: "relaxed and curious, loves to tinker" },
-  "pig-dsh": { coat: "Azure", style: "Headset", nature: "methodical and calm, works through checklists" },
+  "pig-dsh": {
+    talksOnly: true,
+    coat: "Azure",
+    style: "Headset",
+    nature: "methodical and calm, works through checklists",
+  },
 };
 export function breed(harness: string): Breed {
   if (Object.hasOwn(breeds, harness)) return breeds[harness];
@@ -174,8 +181,11 @@ export function castPicker(id: string | null, state: ShellState, initial?: strin
   );
   function render() {
     glasses.checked = outfit.glasses;
-    const about = breed(harness).nature;
-    nature.textContent = harness + (about ? `  ·  ${about}` : "");
+    const { nature: about, talksOnly } = breed(harness);
+    nature.textContent =
+      harness +
+      (about ? `  ·  ${about}` : "") +
+      (talksOnly ? "  ·  can only talk: it has no file or shell tools here" : "");
     for (const { btn, id } of cards) {
       btn.querySelector("canvas")?.remove();
       btn.prepend(portrait(dress(id, outfit), 80));

@@ -50,7 +50,7 @@ People wear a bowler hat. Every worker is the pig of the harness it runs on, so 
 | Atelier | magenta, beret | strong taste, high standards |
 | Hermes | lilac, winged helmet | quick and talkative |
 | OpenCode | honey, blue cap | relaxed, loves to tinker |
-| DSH | blue, headset | calm, works through checklists |
+| DSH | blue, headset | calm, works through checklists. Can only talk: its PiG version has no file tools here |
 
 These are the PiG versions of those tools, not the vendors' own programs. Any other PiG harness gets a beanie. Pick harnesses in **New game**, **Hire worker** or a desk's **Character**. Suit and glasses tell two workers on one harness apart. All of them use the studio's sign-in unless they have their own.
 

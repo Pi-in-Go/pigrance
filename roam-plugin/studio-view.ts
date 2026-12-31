@@ -1,5 +1,6 @@
 import type { PiGRoamShell, ShellState } from "@pig-roam/app/v1/web";
 import {
+  breed,
   cast,
   casting,
   castPicker,
@@ -1151,7 +1152,10 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           pitch: words("pitch", 6000),
           model: model(),
           names,
-          harnesses: harnesses.map(installed),
+          harnesses: harnesses.map((h) => {
+            if (breed(installed(h)).talksOnly) throw new Error(`${h} can only talk. Pick another harness.`);
+            return installed(h);
+          }),
           looks: spare.map((look, i) => parseOutfit(looks[i]) ?? look),
         };
         const made = await produce(plan, who);
@@ -1248,9 +1252,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (!model.value && state.models[0]) model.selectedIndex = 0;
     let names = freshNames(team.length, takenNames());
     const looks = randomOutfits(team.length);
-    const ready = state.harnesses.filter((h) => h.available !== false);
+    const ready = state.harnesses.filter((h) => h.available !== false && !breed(h.id).talksOnly);
     // A mixed team by default. A harness that isn't installed is replaced by the studio's own.
-    const usual = ["pig-codex", "pig-atelier", "pig-hermes", "pig-opencode", "pig-dsh"];
+    const usual = ["pig-codex", "pig-atelier", "pig-hermes", "pig-opencode", "pig-lumon"];
     const harnesses = usual.map((id) => (ready.some((h) => h.id === id) ? id : "pig-lumon"));
     const people = el("div", "b2-people");
     const show = () => {

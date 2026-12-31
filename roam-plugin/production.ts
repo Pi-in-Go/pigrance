@@ -132,7 +132,7 @@ function brief(p: Production, w: Crew) {
       sound:
         "Give it full sound with the Web Audio API, all synthesized in code: a looping music track that suits the mood, and a distinct effect for every event in DESIGN.md. Start audio only after the first key press, never throw when audio is unavailable, and let M mute it.",
       levels:
-        "Write the real content: at least five levels or waves that each add something new, with a fair start and a hard finish. Reason through every one to be sure it can be won, and keep a full playthrough between two and six minutes.",
+        "Write the real content: the levels or waves the pitch and DESIGN.md ask for, or at least five if they give no number. Each adds something new, with a fair start and a hard finish. Reason through every one to be sure it can be won, and keep a full playthrough between two and six minutes.",
     }[w.job];
     return (
       intro +
@@ -147,7 +147,7 @@ function brief(p: Production, w: Crew) {
       `Find out whether this is a good, finished game. You own playtest.json and QA.md; do not edit game code. Read DESIGN.md, then play.${p.change ? ` The latest build adds this change ${boss} asked for: ${p.change}` : ""}\n\n` +
       `${steps}Write a playtest.json that takes at most 80 seconds and covers: the title screen, starting, the main mechanic scoring, one failure ending in "lost", a restart, and play that really wins, using a pilot. Keep the pilot simple. If it still does not win reliably after three tries, or winning takes too long, let it play for a score instead and say so in QA.md. Put three to six always rules first, each something a player would call a bug if it broke: limits, counts that only grow, things that cannot both be true. Never weaken a step to hide a bug: a step that fails because the game is wrong must stay.\n\n` +
       `${tool}Also look at screenshots from several moments for anything ugly, unreadable or broken.\n\n` +
-      "Write QA.md: a numbered list of bugs and weak spots, most serious first, each with how to reproduce it. If something is fine, do not invent a problem." +
+      "Replace QA.md with your own, even if nothing is wrong: a numbered list of bugs and weak spots, most serious first, each with how to reproduce it. If something is fine, do not invent a problem." +
       close
     );
   return (
@@ -262,26 +262,13 @@ export class Producer {
       if (p !== saved) await this.save(id, p, saved);
       return;
     }
-    const needed = {
-      core: ["index.html", "DESIGN.md"],
-      content: [],
-      qa: ["playtest.json"],
-      fix: [],
-      verify: [],
-    };
-    for (const name of needed[p.stage])
-      try {
-        await readFile(this.shell, cwd, `${p.folder}/${name}`);
-      } catch (e) {
-        if (!(e instanceof Error && "status" in e && e.status === 404)) throw e;
-        await this.pause(
-          id,
-          { ...p, runs: {} },
-          `${team[0].name} finished without ${name}. Resume to try again.`,
-          saved,
-        );
-        return;
-      }
+    const idle = await this.undelivered(cwd, id, p);
+    if (idle) {
+      const { [idle.worker.id]: _, ...runs } = p.runs;
+      const note = `${idle.worker.name} finished without ${idle.file}. Check their desk, then resume to try again.`;
+      await this.pause(id, { ...p, runs }, note, saved);
+      return;
+    }
     const after: Record<Work, Work> = {
       core: p.change ? "qa" : "content",
       content: "qa",
@@ -289,7 +276,41 @@ export class Producer {
       fix: "verify",
       verify: "verify",
     };
-    await this.save(id, { ...p, stage: after[p.stage], runs: {}, resumed: false, test: "" }, saved);
+    if (await this.save(id, { ...p, stage: after[p.stage], runs: {}, resumed: false, test: "" }, saved))
+      await run(this.shell, cwd, `mkdir -p .lumon/stages && touch ${this.marker(id)}`);
+  }
+  // Touched when a stage starts, so a file older than it was not made in that stage.
+  private marker(id: string) {
+    return quote(`.lumon/stages/${id}`);
+  }
+  // A run can end well with nothing done, for example on a harness without file tools. Look at the files.
+  private async undelivered(cwd: string, id: string, p: Production) {
+    const due: Partial<Record<Work, [Job, string][]>> = {
+      core: [
+        ["lead", "index.html"],
+        ["lead", "DESIGN.md"],
+      ],
+      content: [
+        ["art", "art.js"],
+        ["sound", "audio.js"],
+        ["levels", "levels.js"],
+      ],
+      qa: [["qa", "QA.md"]],
+    };
+    const files = due[p.stage];
+    if (!files) return;
+    // The lead's change may leave these two files as they are.
+    const fresh = p.stage === "core" ? "" : `|| { [ -e "$m" ] && [ -z "$(find "$f" -newer "$m")" ]; }`;
+    const { output } = await run(
+      this.shell,
+      cwd,
+      `m=${this.marker(id)}; for f in ${files.map(([, file]) => quote(`${p.folder}/${file}`)).join(" ")}; do ` +
+        `if [ ! -e "$f" ] ${fresh}; then echo "$f"; fi; done`,
+    );
+    const missing = output.trim().split("\n")[0];
+    const at = files.find(([, file]) => missing === `${p.folder}/${file}`);
+    const worker = p.crew.find((w) => w.job === at?.[0]);
+    return at && worker && { worker, file: at[1] };
   }
   private send(cwd: string, w: Crew, p: Production) {
     const resumed = p.resumed

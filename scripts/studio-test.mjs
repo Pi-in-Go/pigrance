@@ -31,6 +31,32 @@ const seen = new Set();
 const result = { passed: false, failures, folder };
 
 // Tests read a copy of window.game, so a step can look at the game but never change it.
+// Wait inside the page, frame by frame, until a pilot wants other keys or is done. Asking from out here
+// would make it react several times slower than a person.
+const decide = (page, { pilot, until }, held) =>
+  page.evaluate(
+    ([pilot, until, held]) =>
+      new Promise((resolve, reject) => {
+        const wanted = new Function("game", `return (${pilot})`),
+          done = new Function("game", `return (${until ?? "false"})`);
+        const end = performance.now() + 1000;
+        const look = () => {
+          try {
+            const game = JSON.parse(JSON.stringify(window.game ?? null));
+            if (done(game)) return resolve({ over: true });
+            const keys = [wanted(game)].flat().filter(Boolean);
+            if (keys.length !== held.length || keys.some((key) => !held.includes(key)))
+              return resolve({ over: false, keys });
+            if (performance.now() > end) return resolve({ over: false });
+            requestAnimationFrame(look);
+          } catch (e) {
+            reject(e);
+          }
+        };
+        look();
+      }),
+    [pilot, until, held],
+  );
 const rules = [];
 const states = ["title", "playing", "won", "lost"];
 async function checkRules(page, when) {
@@ -141,7 +167,19 @@ async function play(page, still, steps) {
         await page.mouse.click(...step.click);
       } else if (step.pilot) {
         inputs++;
-        await until(step.ms ?? 20_000, async () => hold([await look(step.pilot)].flat().filter(Boolean)));
+        const end = performance.now() + Math.min(step.ms ?? 20_000, 60_000);
+        for (let over = false; !over; ) {
+          if (performance.now() > end) {
+            failures.push(
+              `${label}: never became true. game = ${JSON.stringify(await look()).slice(0, 700)}`,
+            );
+            break;
+          }
+          await look();
+          const next = await decide(page, step, [...held]);
+          over = next.over;
+          if (next.keys) await hold(next.keys);
+        }
         await hold([]);
       } else if (step.always) rules.push(step.always);
       else if (step.until) await until(step.ms);

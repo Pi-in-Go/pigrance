@@ -122,7 +122,7 @@ function brief(p: Production, w: Crew) {
       '- Read-only state for tests: window.game must always hold plain JSON data, refreshed every frame, with state set to "title", "playing", "won" or "lost", plus score, level and the positions a player would see.\n' +
       `- Three modules other people will replace in parallel right after you: art.js (all drawing or models; ${by("art")}), audio.js (all sound; ${by("sound")}) and levels.js (all levels, waves and tuning; ${by("levels")}). Give each a simple working version now. main.js must reach them only through their exported functions.\n` +
       "- DESIGN.md, one page: goal, controls, loop, how to win and lose, difficulty curve, look, sound list, and the exact exports each module must keep.\n\n" +
-      `Then write a first playtest.json that starts the game and proves the main mechanic works, and run it. ${steps}${tool}Fix what fails before you finish.` +
+      `Then write a first playtest.json of at most 25 seconds that starts the game, proves the main mechanic works and reaches "lost", and run it. Do not write a pilot that wins: ${by("qa")} does that later. ${steps}${tool}Fix what fails. Once it passes and the screenshot looks right, finish: three people are waiting for your files.` +
       close
     );
   const module = { art: "art.js", sound: "audio.js", levels: "levels.js" };
@@ -145,7 +145,7 @@ function brief(p: Production, w: Crew) {
     return (
       intro +
       `Find out whether this is a good, finished game. You own playtest.json and QA.md; do not edit game code. Read DESIGN.md, then play.${p.change ? ` The latest build adds this change ${boss} asked for: ${p.change}` : ""}\n\n` +
-      `${steps}Write a playtest.json that takes at most 80 seconds and covers: the title screen, starting, the main mechanic scoring, one failure ending in "lost", a restart, and play that really wins, using a pilot. If winning takes too long for that, play as far as the time allows and say so in QA.md. Put three to six always rules first, each something a player would call a bug if it broke: limits, counts that only grow, things that cannot both be true. Never weaken a step to hide a bug: a step that fails because the game is wrong must stay.\n\n` +
+      `${steps}Write a playtest.json that takes at most 80 seconds and covers: the title screen, starting, the main mechanic scoring, one failure ending in "lost", a restart, and play that really wins, using a pilot. Keep the pilot simple. If it still does not win reliably after three tries, or winning takes too long, let it play for a score instead and say so in QA.md. Put three to six always rules first, each something a player would call a bug if it broke: limits, counts that only grow, things that cannot both be true. Never weaken a step to hide a bug: a step that fails because the game is wrong must stay.\n\n` +
       `${tool}Also look at screenshots from several moments for anything ugly, unreadable or broken.\n\n` +
       "Write QA.md: a numbered list of bugs and weak spots, most serious first, each with how to reproduce it. If something is fine, do not invent a problem." +
       close

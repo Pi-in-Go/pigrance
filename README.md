@@ -38,6 +38,15 @@ Coworkers see each other walk around, and do what you do: greenlight, play and c
 - The owner's studio must be open in a browser. It does the work that coworkers ask for.
 - To take somebody out, open the project's **Share…** menu in PiG Roam.
 
+### Models and keys
+
+Every provider PiG knows works here, and so does any server that speaks the OpenAI, Anthropic, Google or Mistral API. The owner adds them under **Admin**.
+
+- **Limit what coworkers use:** press your badge and pick a person, or **Everyone else**, under **Models they may use**. Allow whole providers or single models. With no limit they can use all of them.
+- **Let somebody pay with their own key:** add their key under **Admin** as a compatible provider with their name and its models, then allow them only that one. The owner has to enter the key, and it is stored on the owner's computer.
+- **One sign-in per provider:** two people cannot both sign in to Copilot or ChatGPT in one studio. Use API keys for that.
+- **These limits are for people you trust.** The studio enforces them, but PiG Roam's own chat page does not: a coworker can still write there to a worker that runs on another key. Workers can also read the keys the studio holds. For a hard limit, set a spending cap at the provider, or have each person run their own studio.
+
 ## Who is who
 
 People wear a bowler hat. Every worker is the pig of the harness it runs on, so a glance tells you what is at a desk:

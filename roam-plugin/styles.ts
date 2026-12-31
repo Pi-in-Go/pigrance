@@ -115,6 +115,11 @@ export const LUMON_CSS = `
 .b2-passed{background:#dcebe0}
 .b2 button.b2-you{padding:5px 12px;background:#dcebe0}
 .b2 .b2-hire select{padding:2px 4px;font-size:12px;min-height:0;width:100%}
+.b2-models{display:grid;gap:6px;max-height:44vh;overflow:auto}
+.b2-models summary{display:flex;align-items:center;gap:8px;padding:6px 2px;cursor:pointer;font-weight:600}
+.b2-models summary small{margin-left:auto}
+.b2-models summary input{width:15px;height:15px;margin:0;accent-color:var(--ink)}
+.b2 .b2-models label.cast-check{padding:4px 0 4px 23px}
 .b2-hire{display:flex;align-items:center;gap:10px;padding:5px 10px 5px 5px}
 .b2 .b2-rooms{min-width:0;border:none;padding:4px 2px}
 .b2 .b2-rooms span{padding:0;border:0}

@@ -54,7 +54,8 @@ interface Hooks {
   ownerName(): string;
   board(): Board;
   pictures(): Map<string, ImageBitmap | null>;
-  perform(action: string, args: Args, who: string): Promise<unknown>;
+  // `person` is the coworker who asked, or nothing when it is the owner.
+  perform(action: string, args: Args, who: string, person?: string): Promise<unknown>;
   // `board` is true when the shared studio changed, not only where people stand.
   changed(board: boolean): void;
   notify(message: string): void;
@@ -126,6 +127,16 @@ export class Party {
     this.look = look;
     localStorage.setItem("studio.me", JSON.stringify(look));
     this.hooks.changed(false);
+  }
+  // This window's person in Roam, and everybody else the project is shared with.
+  get id() {
+    return this.person;
+  }
+  get coworkers() {
+    // Somebody who just came in is on the floor a moment before Roam's list is read again.
+    const names = new Map([...this.walkers.values()].map((w) => [w.person, w.name]));
+    for (const [id, { name }] of this.people) names.set(id, name);
+    return [...names].filter(([id]) => id && !this.people.get(id)?.owner).map(([id, name]) => ({ id, name }));
   }
   get name() {
     return this.owner ? this.hooks.ownerName() : this.me || "Director";
@@ -295,6 +306,7 @@ export class Party {
       const value = parse(row.text);
       if (!value) continue;
       const author = this.people.get(row.author.person ?? "");
+      if (!author) this.peopleAt = 0; // Somebody new. Ask who at the next round.
       if (value.k === "here" && typeof value.page === "string") {
         if (now - row.writtenAt > GONE) {
           if (this.hosting) void this.drop(this.floor, row.note);
@@ -392,7 +404,7 @@ export class Party {
       await this.edit(this.floor, row.note, JSON.stringify({ k: "taken" }));
       let answer: Args;
       try {
-        answer = { value: (await this.hooks.perform(action, args, who.name)) ?? null };
+        answer = { value: (await this.hooks.perform(action, args, who.name, row.author.person)) ?? null };
       } catch (e) {
         answer = { error: (e instanceof Error ? e.message : String(e)).slice(0, 500) };
       }

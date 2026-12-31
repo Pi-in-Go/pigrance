@@ -27,6 +27,7 @@ import {
 import { importBrowserStudio, quote, run, store, uid } from "./store";
 import { portrait, type Look } from "./characters";
 import { Party, type Args } from "./party";
+import { describe, EVERYONE, matches, mayUse, ownRule, providerOf, setRule } from "./access";
 import { createScene, type Portal, type StudioScene, type Target } from "./scene";
 import type { Desk } from "./workstation";
 import { BANK, Seating, type Wing } from "./floor-plan";
@@ -152,12 +153,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const state = shell.getState();
     if (party.owner) return state;
     const { board } = party;
+    const models = (board?.models ?? []).filter((m) => mayUse(party.id, m.id));
     return {
       ...state,
       cwd: party.folder,
-      models: board?.models ?? [],
+      models,
       harnesses: board?.harnesses ?? [],
-      activeModel: board?.activeModel ?? "",
+      activeModel: (models.find((m) => m.id === board?.activeModel) ?? models[0])?.id ?? "",
       activeHarness: board?.activeHarness ?? "",
     };
   }
@@ -424,6 +426,15 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (!list.childElementCount) list.append(el("small", "", "Only you."));
     modal.append(list);
     if (!party.owner) return;
+    modal.append(el("span", "b2-code", "Models they may use"));
+    const rules = el("div", "b2-rooms-list");
+    for (const { id, name } of [...party.coworkers, { id: EVERYONE, name: "Everyone else" }]) {
+      const own = ownRule(id);
+      const text = !own && id !== EVERYONE ? "Same as everyone else" : describe(own);
+      const here = [...party.walkers.values()].some((w) => w.person === id);
+      rules.append(button(`${name}${here ? " (here now)" : ""}   ·   ${text}`, () => limits(id, name)));
+    }
+    modal.append(rules);
     modal.append(
       el(
         "p",
@@ -444,6 +455,71 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         "primary",
       ),
     );
+  }
+  function limits(person: string, name: string) {
+    dialog(name, "Directors   /   Models they may use");
+    const { models } = view();
+    const rule = ownRule(person) ?? ownRule(EVERYONE);
+    modal.append(
+      el(
+        "p",
+        "",
+        "To let somebody pay with their own key, add it under Admin as a provider with their name, then tick only that provider here. These limits hold in the studio. PiG Roam's own chat page does not know them, so they guide people you trust and do not stop somebody determined.",
+      ),
+    );
+    const groups: { provider: string; all: HTMLInputElement; each: Map<string, HTMLInputElement> }[] = [];
+    const list = el("div", "b2-models");
+    for (const [provider, offered] of Map.groupBy(models, (m) => providerOf(m.id))) {
+      const box = el("details"),
+        head = el("summary"),
+        all = el("input");
+      all.type = "checkbox";
+      all.ariaLabel = `All of ${provider}`;
+      all.checked = !rule || rule.includes(provider + "/*");
+      head.append(all, el("span", "", provider), el("small", "", `${offered.length}`));
+      box.append(head);
+      const each = new Map<string, HTMLInputElement>();
+      for (const m of offered) {
+        const label = el("label", "cast-check"),
+          tick = el("input");
+        tick.type = "checkbox";
+        tick.checked = matches(rule, m.id);
+        tick.onchange = () => {
+          if (!tick.checked) all.checked = false;
+        };
+        label.append(tick, m.name || m.id);
+        each.set(m.id, tick);
+        box.append(label);
+      }
+      all.onchange = () => {
+        for (const tick of each.values()) tick.checked = all.checked;
+      };
+      box.open = !all.checked && [...each.values()].some((t) => t.checked);
+      groups.push({ provider, all, each });
+      list.append(box);
+    }
+    if (!models.length) list.append(el("small", "", "No models yet. Connect one in Admin first."));
+    const save = (next: string[] | undefined) => {
+      setRule(person, next);
+      directors();
+    };
+    const row = el("div", "b2-row");
+    row.append(
+      button(person === EVERYONE ? "Allow all models" : "Same as everyone else", () => save(undefined)),
+      button(
+        "Save",
+        () =>
+          save(
+            groups.flatMap(({ provider, all, each }) =>
+              all.checked
+                ? [provider + "/*"]
+                : [...each].filter(([, tick]) => tick.checked).map(([id]) => id),
+            ),
+          ),
+        "primary",
+      ),
+    );
+    modal.append(list, row);
   }
   function invitation(link: string, loopback: boolean) {
     dialog("Invite a coworker", "Directors   /   One person, one week");
@@ -1084,11 +1160,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   async function recruitOne(plan: {
     name: string;
     role: string;
+    model: string;
     harness: string;
     look?: Outfit;
     room: string;
   }) {
-    const id = await employ(vacant([plan.name])[0], plan.role, view().activeModel);
+    const id = await employ(vacant([plan.name])[0], plan.role, plan.model);
     cast(id, plan.harness, plan.look);
     directory.assign(
       id,
@@ -1099,9 +1176,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   }
   // Everything only the owner's window can do. Invited directors ask for it by name, so every value
   // here may come from another person's browser and is checked before it is used.
-  async function perform(action: string, args: Args, who: string): Promise<unknown> {
+  async function perform(action: string, args: Args, who: string, person?: string): Promise<unknown> {
     if (!store.ready) throw new Error("The studio is still opening. Try again.");
-    const mine = who === party.name;
+    const mine = !person;
+    const permit = (id: string) => {
+      if (person && !mayUse(person, id))
+        throw new Error(`${id || "This model"} is not one of your models here. Ask the studio's owner.`);
+      return id;
+    };
     const words = (key: string, max: number) => {
       const value = args[key];
       if (typeof value !== "string" || !value.trim() || value.length > max)
@@ -1120,7 +1202,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const model = () => {
       const id = words("model", 200);
       if (!view().models.some((m) => m.id === id)) throw new Error("Choose a model the studio has.");
-      return id;
+      return permit(id);
     };
     const installed = (id: unknown) => {
       if (typeof id !== "string" || !view().harnesses.some((h) => h.id === id && h.available !== false))
@@ -1167,6 +1249,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         const id = await recruitOne({
           name,
           role: words("role", 80),
+          model: model(),
           harness: installed(args.harness),
           look: parseOutfit(args.look),
           room: typeof args.room === "string" ? args.room : "",
@@ -1177,13 +1260,15 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       case "say": {
         const w = worker(words("id", 40));
         const prompt = words("text", 9000);
+        const uses = view().durableConversations.find((c) => c.id === w.id)?.model || view().activeModel;
+        permit(uses);
         await watchRuns();
         const own = running.get(w.id);
         if (own) return void (await shell.steerRun(own, prompt, "steer"));
         await assignWork(shell, w, {
           prompt,
           harness: installed(casting(w.id, view()).harness),
-          model: view().durableConversations.find((c) => c.id === w.id)?.model || view().activeModel,
+          model: uses,
           cwd: view().cwd,
         });
         await watchRuns();
@@ -1197,12 +1282,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       }
       case "resume": {
         const { id, title } = game();
+        permit(production(id)?.model ?? "");
         await producer.resume(id);
         tell(`resumed ${title}`);
         return;
       }
       case "change": {
         const { id, title } = game();
+        permit(production(id)?.model ?? "");
         await producer.change(id, words("text", 6000), who);
         tell(`asked for a change to ${title}`);
         return;
@@ -1236,6 +1323,24 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         throw new Error("This studio does not know that request. Reload both windows.");
     }
   }
+  const noModel = () =>
+    party.owner
+      ? "No model is ready. Connect one in Admin first."
+      : "You have no models here yet. Ask the studio's owner to allow some.";
+  // Grouped by provider, so it is plain whose account a choice uses.
+  function modelSelect(state: ShellState) {
+    const select = el("select");
+    const groups = Map.groupBy(state.models, (m) => providerOf(m.id));
+    for (const [provider, models] of groups) {
+      const group = el("optgroup");
+      group.label = provider;
+      for (const m of models) group.append(new Option(m.name || m.id, m.id));
+      select.append(group);
+    }
+    select.value = state.activeModel;
+    if (!select.value && state.models[0]) select.value = state.models[0].id;
+    return select;
+  }
   function newGame() {
     const state = view();
     dialog("New game", "Studio   /   Greenlight");
@@ -1246,10 +1351,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const title = el("input");
     title.maxLength = 40;
     title.value = `Game ${productions().length + 1}`;
-    const model = el("select");
-    for (const m of state.models) model.add(new Option(m.name || m.id, m.id));
-    model.value = state.activeModel || state.models[0]?.id || "";
-    if (!model.value && state.models[0]) model.selectedIndex = 0;
+    const model = modelSelect(state);
     let names = freshNames(team.length, takenNames());
     const looks = randomOutfits(team.length);
     const ready = state.harnesses.filter((h) => h.available !== false && !breed(h.id).talksOnly);
@@ -1303,7 +1405,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
             name = title.value.trim();
           if (!text) return pitch.focus();
           if (!name) return title.focus();
-          if (!model.value) throw new Error("No model is ready. Connect one in Admin first.");
+          if (!model.value) throw new Error(noModel());
           const made = (await party.ask("greenlight", {
             title: name,
             pitch: text,
@@ -1780,6 +1882,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     fields.append(field("Name", name), field("Role", role));
     name.value = freshNames(1, takenNames())[0];
     const picker = castPicker(null, state, harness, randomOutfits(1)[0]);
+    const model = modelSelect(state);
     const roomSelect = el("select");
     roomSelect.add(new Option("Main office  ·  Unassigned pool", ""));
     for (const room of directory.entries)
@@ -1794,6 +1897,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         }
         const person = name.value.trim(),
           job = role.value.trim() || "Studio engineer";
+        if (!model.value) throw new Error(noModel());
         if (
           state.durableConversations.some(
             (c) =>
@@ -1804,7 +1908,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         )
           throw new Error("Use a different desk name for this project so reports stay separate.");
         const id = String(
-          await party.ask("hire", { name: person, role: job, room: roomSelect.value, ...picker.value() }),
+          await party.ask("hire", {
+            name: person,
+            role: job,
+            model: model.value,
+            room: roomSelect.value,
+            ...picker.value(),
+          }),
         );
         if (!party.owner) await shell.refreshDurableConversations();
         const targetRoom = directory.entries.find((r) => r.id === roomSelect.value);
@@ -1815,7 +1925,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       },
       "primary",
     );
-    modal.append(fields, picker.element, field("Home room", roomSelect), field("Directive", task), assign);
+    const place = el("div", "b2-fields");
+    place.append(field("Model", model), field("Home room", roomSelect));
+    modal.append(fields, picker.element, place, field("Directive", task), assign);
     name.focus();
   }
   function meeting() {

@@ -74,8 +74,8 @@ EOF
 chmod 0755 "$launcher"
 mv -f "$launcher" "$BIN_DIR/pig-lumon"
 
-# 2. Seed isolated models.json so PiG Roam's native model picker discovers Stencil Cloud via $STENCIL_API_KEY
-cat >"$AGENT_DIR/models.json" <<'EOF'
+# 2. Seed models.json with Stencil. Keep an existing file: providers added in Admin are saved in it.
+[[ -e "$AGENT_DIR/models.json" ]] || cat >"$AGENT_DIR/models.json" <<'EOF'
 {
   "providers": {
     "stencil": {

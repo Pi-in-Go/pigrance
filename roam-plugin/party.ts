@@ -515,7 +515,7 @@ export class Party {
   }
 
   // Make the project shareable and return a link that lets one person in.
-  async invite(cwd: string) {
+  async invite(cwd: string, address: string) {
     if (cwd !== this.folder) {
       this.reset();
       this.folder = cwd;
@@ -529,13 +529,14 @@ export class Party {
     }
     await this.books();
     await this.openBooks();
-    const { url, loopback } = await this.api<{ url: string; loopback: boolean }>(
-      "/api/things/invites",
-      "POST",
-      { workspace: this.workspace, role: "member", uses: "one" },
-    );
+    const { url } = await this.api<{ url: string }>("/api/things/invites", "POST", {
+      workspace: this.workspace,
+      role: "member",
+      uses: "one",
+    });
     this.dueAt = 0;
-    return { url: new URL(url, location.origin).href, loopback };
+    const { pathname, hash } = new URL(url, address);
+    return new URL(pathname + hash, address).href;
   }
   leave() {
     if (this.mine) void this.drop(this.floor, this.mine, true);

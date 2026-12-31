@@ -76,7 +76,7 @@ export function campus(
     locations.clear();
     for (const wing of wings)
       wing.seats.forEach((desk, i) => {
-        if (!desk.id.startsWith("seat:")) locations.set(desk.id, locate(wing, i));
+        if (desk.status !== "Vacant") locations.set(desk.id, locate(wing, i));
       });
     for (const j of travelers.values()) {
       const dest = locations.get(j.id);
@@ -234,9 +234,9 @@ export function campus(
     tick,
     locations,
     travelers,
-    bonk(id: string) {
+    rig(id: string) {
       const seat = locations.get(id);
-      if (seat) interiors.get(seat.wing.id)?.stations.get(seat.index)?.rig.bonk();
+      return seat && interiors.get(seat.wing.id)?.stations.get(seat.index)?.rig;
     },
   };
 }

@@ -149,6 +149,55 @@ function statusTag(T: Engine, name: string) {
   return { sprite, draw };
 }
 
+// How long a line stays up, in milliseconds.
+export const spoken = (line: string) => 1800 + line.length * 55;
+// What a worker says out loud, above the name tag.
+function speech(T: Engine) {
+  const map = surface(T, 768, 256, () => {});
+  const sprite = new T.Sprite(new T.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+  sprite.scale.set(1.5, 0.5, 1);
+  sprite.position.set(0, 2.4, 0);
+  sprite.renderOrder = 2;
+  sprite.visible = false;
+  function say(line: string) {
+    const c: CanvasRenderingContext2D = map.image.getContext("2d");
+    c.clearRect(0, 0, 768, 256);
+    c.font = "600 40px sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    const lines: string[] = [];
+    for (const word of line.split(/\s+/)) {
+      const last = lines.at(-1);
+      if (last !== undefined && c.measureText(`${last} ${word}`).width < 670)
+        lines[lines.length - 1] = `${last} ${word}`;
+      else lines.push(word);
+    }
+    if (lines.length > 4) lines.splice(4, lines.length, lines[3] + "…");
+    const width = Math.min(740, Math.max(...lines.map((l) => c.measureText(l).width)) + 60);
+    const height = lines.length * 48 + 32,
+      top = 226 - height;
+    c.fillStyle = "#fffef4";
+    c.strokeStyle = "#163c36";
+    c.lineWidth = 5;
+    c.beginPath();
+    c.roundRect(384 - width / 2, top, width, height, 22);
+    c.fill();
+    c.stroke();
+    c.beginPath();
+    c.moveTo(366, 223);
+    c.lineTo(384, 250);
+    c.lineTo(402, 223);
+    c.fill();
+    c.stroke();
+    c.fillRect(368, 218, 32, 7);
+    c.fillStyle = "#163c36";
+    lines.forEach((l, i) => c.fillText(l, 384, top + 40 + i * 48, 690));
+    map.needsUpdate = true;
+    sprite.visible = Boolean(line);
+  }
+  return { sprite, say };
+}
+
 export interface Pedestrian {
   group: Three.Group;
   pose(phase: number, stand: number): void;
@@ -243,7 +292,9 @@ export interface Rig {
   group: Three.Group;
   update(desk: Desk): void;
   occupied(value: boolean): void;
-  bonk(): void;
+  // Knock the worker about. `line` is said over their head.
+  bonk(line: string): void;
+  say(line: string): void;
   tick(time: number, delta: number): void;
 }
 
@@ -352,8 +403,14 @@ export function workstation(T: Engine, index: number, desk: Desk): Rig {
   const worker = desk.status === "Vacant" ? null : operator(T, seat, desk.look, side);
   finish();
   const tag = worker && statusTag(T, desk.name);
-  if (worker && tag) worker.body.add(tag.sprite);
-  let recoil = 0;
+  const voice = worker && speech(T);
+  if (worker && tag && voice) worker.body.add(tag.sprite, voice.sprite);
+  let recoil = 0,
+    quiet = 0;
+  function say(line: string) {
+    voice?.say(line);
+    quiet = performance.now() + spoken(line);
+  }
   function update(next: Desk) {
     desk = next;
     tag?.draw(desk.status);
@@ -407,13 +464,21 @@ export function workstation(T: Engine, index: number, desk: Desk): Rig {
       if (!value && recoil > 0) {
         recoil = 0;
         seat.rotation.x = 0;
+        worker.face.rotation.z = 0;
       }
     },
-    bonk() {
-      if (worker?.body.visible) recoil = 1;
+    bonk(line: string) {
+      if (!worker?.body.visible) return;
+      recoil = 1;
+      say(line);
     },
+    say,
     tick(t: number, dt: number) {
       if (!worker) return;
+      if (quiet && performance.now() > quiet) {
+        quiet = 0;
+        voice?.say("");
+      }
       const waiting = desk.status === "Approval" || desk.status === "Blocked";
       if (waiting) lamp.scale.setScalar(1.5 + 0.45 * Math.sin(t * 4));
       else lamp.scale.setScalar(1);
@@ -425,6 +490,7 @@ export function workstation(T: Engine, index: number, desk: Desk): Rig {
       if (recoil > 0) {
         recoil = Math.max(0, recoil - dt * 1.9);
         seat.rotation.x = -Math.sin(recoil * Math.PI) * 0.42;
+        worker.face.rotation.z = Math.sin(recoil * 19) * recoil * 0.3;
       }
     },
   };

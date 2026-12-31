@@ -39,6 +39,11 @@ fi
 "$REPO_DIR/scripts/setup-isolated.sh" >/dev/null
 
 export PATH="$ISO_ROOT/home/.local/bin:$PATH"
+# As .envrc does, for a shell without direnv.
+if [[ -z "${STENCIL_API_KEY:-}" ]] && command -v security >/dev/null; then
+  STENCIL_API_KEY="$(security find-generic-password -a "$USER" -s stencil-api-key -w 2>/dev/null || true)"
+  export STENCIL_API_KEY
+fi
 export PIG_CODING_AGENT_DIR="$ISO_ROOT/home/.pig/agent"
 if [[ "${1:-}" != --share ]]; then
   exec pig-roam --pi "$INSTANCE_NAME" --isolated-root "$ISO_ROOT" --cwd "$REPO_DIR" "$@"
@@ -51,14 +56,14 @@ fi
 [[ -n "$address" ]] || { echo "No network address found. Pass one: launch-roam.sh --share <address>" >&2; exit 1; }
 # Invite links then carry the address coworkers can reach.
 export PIG_ROAM_PUBLIC_URL="http://$address:$PORT"
+# Settings in the studio reads this. PiG Roam does not pass its own environment on.
+printf '{"url":"%s","port":%d,"always":true}\n' "$PIG_ROAM_PUBLIC_URL" "$PORT" >"$PIG_CODING_AGENT_DIR/share.json"
 echo "Coworkers reach this studio at $PIG_ROAM_PUBLIC_URL. Invite them from your badge on the floor."
 echo "Your own window opens by itself. Run this again in another terminal to reopen it. Ctrl-C here ends the studio."
 (
   for _ in {1..60}; do
-    if [[ "$(running_port)" == "$PORT" ]]; then
-      open_window
-      exit
-    fi
+    # The studio listens a moment before it can make a sign-in link.
+    if [[ "$(running_port)" == "$PORT" ]] && open_window 2>/dev/null; then exit; fi
     sleep 1
   done
 ) &

@@ -10,7 +10,7 @@ You need PiG, PiG Roam 0.3.0, Node 22 or newer, Google Chrome and FFmpeg.
 ./scripts/launch-roam.sh
 ```
 
-It keeps its chats, sign-ins and settings in `.roam-isolated/`, apart from any other PiG Roam you use. Connect a model under **Admin**, then press **Floor B2 3D**.
+It keeps its chats, sign-ins and settings in `.roam-isolated/`, apart from any other PiG Roam you use. Press **Floor B2 3D**, then **Settings** at the top to connect a model.
 
 ## Make a game
 
@@ -25,27 +25,23 @@ Games are plain web folders in `games/<name>/`.
 
 ## Work together
 
-```bash
-./scripts/launch-roam.sh --share
-```
+Open **Settings → Sharing**, pick your network and press **Start sharing**, then **Invite a coworker**. Each link lets one person in, once, within a week. They only need a browser. **Stop sharing** takes the studio off the network again.
 
-This serves the studio to your network and opens your own window in Chrome, or in your default browser without it. The PiG Roam app cannot open a shared studio, so quit it first. Leave the terminal open: Ctrl-C there ends the studio for everyone. To reopen your window, run the same command in another terminal.
-
-Press your badge at the bottom left and choose **Invite a coworker**. Each link lets one person in, once, within a week. They only need a browser.
+To share without the PiG Roam app, run `./scripts/launch-roam.sh --share`. It opens your own window in the browser, and Ctrl-C in that terminal ends the studio for everyone.
 
 Coworkers see each other walk around, and do what you do: greenlight, play and change games, hire, talk to workers and stop them. Some things stay with the owner: files and commits, terminals, models and settings.
 
 - **Invite only people you trust.** The workers run on the owner's computer, with the owner's files and model account, whoever asks them.
-- **Use a network you trust.** The connection is not encrypted. For friends elsewhere use a private network such as Tailscale: `./scripts/launch-roam.sh --share <your Tailscale address>`. Never open the port to the internet.
-- The owner's studio must be open in a browser. It does the work that coworkers ask for.
+- **Use a network you trust.** The connection is not encrypted. For friends elsewhere use a private network such as Tailscale and pick its address. Never open the port to the internet.
+- The owner's studio must be open in the app or a browser. It does the work that coworkers ask for.
 - To take somebody out, open the project's **Share…** menu in PiG Roam.
 
 ### Models and keys
 
-Every provider PiG knows works here, and so does any server that speaks the OpenAI, Anthropic, Google or Mistral API. The owner adds them under **Admin**.
+Every provider PiG knows works here, and so does any server that speaks the OpenAI, Anthropic, Google or Mistral API. The owner adds them under **Settings → Models**: sign in with an account, type an API key, add another server such as Ollama, or use the accounts PiG already has on this computer.
 
 - **Limit what coworkers use:** press your badge and pick a person, or **Everyone else**, under **Models they may use**. Allow whole providers or single models. With no limit they can use all of them.
-- **Let somebody pay with their own key:** add their key under **Admin** as a compatible provider with their name and its models, then allow them only that one. The owner has to enter the key, and it is stored on the owner's computer.
+- **Let somebody pay with their own key:** add their key under **Settings → Models** as another server with their name, then allow them only that one. The owner has to enter the key, and it is stored on the owner's computer.
 - **One sign-in per provider:** two people cannot both sign in to Copilot or ChatGPT in one studio. Use API keys for that.
 - **These limits are for people you trust.** The studio enforces them, but PiG Roam's own chat page does not: a coworker can still write there to a worker that runs on another key. Workers can also read the keys the studio holds. For a hard limit, set a spending cap at the provider, or have each person run their own studio.
 
@@ -61,9 +57,10 @@ People wear a bowler hat. Every worker is the pig of the harness it runs on, so 
 | Atelier | magenta, beret | strong taste, high standards |
 | Hermes | lilac, winged helmet | quick and talkative |
 | OpenCode | honey, blue cap | relaxed, loves to tinker |
-| DSH | blue, headset | calm, works through checklists. Can only talk: its PiG version has no file tools here |
+| DSH | blue, headset | calm, works through checklists |
+| Oh My PiG | copper, blue cap | confident, a trick for everything |
 
-These are the PiG versions of those tools, not the vendors' own programs. Any other PiG harness gets a beanie. Pick harnesses in **New game**, **Hire worker** or a desk's **Character**. Suit and glasses tell two workers on one harness apart. All of them use the studio's sign-in unless they have their own.
+The studio finds every PiG harness installed on the computer, and **Settings → Harnesses** looks again. It asks each one which tools it has: those without file tools, such as DSH, can talk but not join a game team. These are the PiG versions of those tools, not the vendors' own programs. A harness the studio has no look for gets a beanie. Pick harnesses in **New game**, **Hire worker** or a desk's **Character**. Suit and glasses tell two workers on one harness apart. All of them use the studio's sign-in unless they have their own.
 
 ## Keys
 
@@ -74,7 +71,7 @@ These are the PiG versions of those tools, not the vendors' own programs. Any ot
 | **N**, **O** | New game, this game's production |
 | **H**, **M** | Hire a worker, call a meeting |
 | **R**, **P** | Rooms, projects and playtests |
-| **B**, **G**, **1** | Foam bat, dart gun, empty hands. A hit stops a worker and makes them explain |
+| **B**, **G**, **1** | Foam bat, dart gun, fists. Click to hit; fists need you close. A hit stops a worker's run and makes them explain |
 
 ## The game kit
 

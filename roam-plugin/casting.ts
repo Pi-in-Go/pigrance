@@ -3,13 +3,11 @@ import { coats, portrait, type Coat, type Look, type Style } from "./characters"
 import { store } from "./store";
 
 // Every harness is one kind of pig, so a glance at a desk says what runs there. The nature goes into
-// the worker's messages. Only harnesses this studio can really run belong here.
+// the worker's messages. A harness not named here gets a look of its own from its name.
 interface Breed {
   coat: Coat;
   style: Style;
   nature: string;
-  // Has no file or shell tools when Roam runs it, so it can talk but not build.
-  talksOnly?: true;
 }
 const breeds: Record<string, Breed> = {
   "pig-lumon": { coat: "Jade", style: "Classic", nature: "courteous, loyal and dry, a model employee" },
@@ -22,13 +20,26 @@ const breeds: Record<string, Breed> = {
   },
   "pig-hermes": { coat: "Lilac", style: "Wings", nature: "quick, upbeat and talkative, a born messenger" },
   "pig-opencode": { coat: "Honey", style: "Cap", nature: "relaxed and curious, loves to tinker" },
-  "pig-dsh": {
-    talksOnly: true,
-    coat: "Azure",
-    style: "Headset",
-    nature: "methodical and calm, works through checklists",
+  "pig-dsh": { coat: "Azure", style: "Headset", nature: "methodical and calm, works through checklists" },
+  "oh-my-pig": { coat: "Copper", style: "Cap", nature: "a confident power user with a trick for everything" },
+  "oh-my-hermes-pig": { coat: "Copper", style: "Wings", nature: "restless and organized, always has a plan" },
+  "pig-freehand": { coat: "Cream", style: "Beret", nature: "improvises and thinks out loud" },
+  "pig-slate": { coat: "Graphite", style: "Beanie", nature: "quiet and fast, uses few words" },
+  "pig-lens": { coat: "Azure", style: "Visor", nature: "a nosy inspector who trusts only evidence" },
+  "pig-codewhale": { coat: "Azure", style: "Cap", nature: "patient and thorough, keeps receipts" },
+  "pig-atelier-batteries": { coat: "Magenta", style: "Headset", nature: "an artist who brought every tool" },
+  "pig-community-packs": {
+    coat: "Cream",
+    style: "Patches",
+    nature: "friendly, borrows good ideas from everyone",
   },
+  "pig-tern": { coat: "Lilac", style: "Cap", nature: "tidy and practical, at home in a terminal" },
 };
+// Has no file or shell tools, so it can talk but not build. The owner's window asks each harness (studio-harnesses).
+export function talksOnly(harness: string) {
+  const ids = store.get("talkers");
+  return Array.isArray(ids) && ids.includes(harness);
+}
 export function breed(harness: string): Breed {
   if (Object.hasOwn(breeds, harness)) return breeds[harness];
   let hash = 2166136261;
@@ -181,11 +192,11 @@ export function castPicker(id: string | null, state: ShellState, initial?: strin
   );
   function render() {
     glasses.checked = outfit.glasses;
-    const { nature: about, talksOnly } = breed(harness);
+    const { nature: about } = breed(harness);
     nature.textContent =
       harness +
       (about ? `  ·  ${about}` : "") +
-      (talksOnly ? "  ·  can only talk: it has no file or shell tools here" : "");
+      (talksOnly(harness) ? "  ·  can only talk: it has no file or shell tools here" : "");
     for (const { btn, id } of cards) {
       btn.querySelector("canvas")?.remove();
       btn.prepend(portrait(dress(id, outfit), 80));

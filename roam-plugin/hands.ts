@@ -722,12 +722,15 @@ export function hands(T: Engine, camera: Three.PerspectiveCamera, room: Three.Sc
         gunBuild.slide.position.z = 0;
       }
     } else {
-      // Unarmed corporate gesture on fire()
+      // A straight punch: out fast, back slowly.
       if (actionAnim > 0) {
-        const f = Math.sin(actionAnim * Math.PI);
-        ry += f * 0.018;
-        rz -= f * 0.028;
-        rrx += f * 0.22;
+        const p = 1 - actionAnim;
+        const f = p < 0.3 ? Math.sin((p / 0.3) * (Math.PI / 2)) : Math.cos(((p - 0.3) / 0.7) * (Math.PI / 2));
+        rx -= f * 0.15;
+        ry += f * 0.075;
+        rz -= f * 0.2;
+        rrx -= f * 0.42;
+        rrz += f * 0.5;
       }
       gunBuild.slide.position.z = 0;
     }

@@ -10,8 +10,11 @@ import {
   preferred,
   randomOutfits,
   randomPerson,
+  talksOnly,
   type Outfit,
 } from "./casting";
+import { el, field } from "./dom";
+import { Settings } from "./settings";
 import { director, freshNames, personOf } from "./people";
 import {
   assign as assignWork,
@@ -55,17 +58,6 @@ const icons = {
   game: "M7 8h10a5 5 0 0 1 5 5v1a4 4 0 0 1-7 2.6H9A4 4 0 0 1 2 14v-1a5 5 0 0 1 5-5zM7 11v4m-2-2h4M16 12h.2M18 14h.2",
   home: "M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M9 12h6m-3-3v6",
 };
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = "") {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text) node.textContent = text;
-  return node;
-}
-function field(title: string, control: HTMLElement) {
-  const label = el("label", "", title);
-  label.append(control);
-  return label;
-}
 function photo(look: Look) {
   const node = el("span", "b2-photo");
   node.append(portrait(look, 96));
@@ -181,7 +173,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   chooseRoom.ariaLabel = "Rooms";
   chooseRoom.append(room, el("span", "", "▾"));
   const stage = button("", () => gamePanel(directory.active), "b2-stage");
-  header.append(el("b", "b2-number", "B2"), chooseRoom, count, stage);
+  const connect = button("Connect a model", () => settings.open("models"), "primary");
+  connect.hidden = true;
+  header.append(el("b", "b2-number", "B2"), chooseRoom, count, stage, connect);
   const producer = new Producer(shell, () => sync(), notify);
   const actions = el("nav", "b2-actions"),
     dock = el("nav", "b2-dock"),
@@ -193,6 +187,18 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   const drawer = el("aside", "b2-drawer");
   drawer.hidden = true;
   const modal = el("dialog", "b2-modal");
+  const settings = new Settings({ shell, modal, signal, view, dialog, button, notify, invite });
+  container.addEventListener(
+    "settings",
+    () => {
+      if (party.owner) void settings.open().catch(error);
+      else notify("Only the studio's owner can change these.");
+    },
+    { signal },
+  );
+  // Roam needs a moment to list its models.
+  const settled = performance.now() + 6000;
+  setTimeout(() => sync(), 6100);
   const traffic = el("div", "b2-transfers");
   traffic.ariaLive = "polite";
   const transit = new Map<string, Transfer>();
@@ -449,12 +455,17 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           // Right after opening, Roam has not said yet which project this is.
           for (let i = 0; i < 80 && !view().cwd; i++)
             await new Promise((resolve) => setTimeout(resolve, 100));
-          const { url, loopback } = await party.invite(view().cwd);
-          invitation(url, loopback);
+          await invite();
         },
         "primary",
       ),
     );
+  }
+  // An invite is of no use until others can reach this studio.
+  async function invite() {
+    const { url } = await settings.shared();
+    if (url) invitation(await party.invite(view().cwd, url));
+    else await settings.open("sharing");
   }
   function limits(person: string, name: string) {
     dialog(name, "Directors   /   Models they may use");
@@ -464,7 +475,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       el(
         "p",
         "",
-        "To let somebody pay with their own key, add it under Admin as a provider with their name, then tick only that provider here. These limits hold in the studio. PiG Roam's own chat page does not know them, so they guide people you trust and do not stop somebody determined.",
+        "To let somebody pay with their own key, add it under Settings, Models as another server with their name, then tick only that provider here. These limits hold in the studio. PiG Roam's own chat page does not know them, so they guide people you trust and do not stop somebody determined.",
       ),
     );
     const groups: { provider: string; all: HTMLInputElement; each: Map<string, HTMLInputElement> }[] = [];
@@ -498,7 +509,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       groups.push({ provider, all, each });
       list.append(box);
     }
-    if (!models.length) list.append(el("small", "", "No models yet. Connect one in Admin first."));
+    if (!models.length) list.append(el("small", "", "No models yet. Connect one under Settings first."));
     const save = (next: string[] | undefined) => {
       setRule(person, next);
       directors();
@@ -521,29 +532,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     );
     modal.append(list, row);
   }
-  function invitation(link: string, loopback: boolean) {
+  function invitation(link: string) {
     dialog("Invite a coworker", "Directors   /   One person, one week");
     const url = el("input");
     url.readOnly = true;
     url.value = link;
     url.onfocus = () => url.select();
-    if (loopback) {
-      const address = el("input");
-      address.placeholder = "192.168.1.20 or my-mac.tailnet.ts.net";
-      address.oninput = () => {
-        const to = new URL(link);
-        to.hostname = address.value.trim() || "127.0.0.1";
-        url.value = to.href;
-      };
-      modal.append(
-        el(
-          "p",
-          "",
-          "This link only works on this computer. For somebody else, start the studio with scripts/launch-roam.sh --share, or enter the address they reach your computer at.",
-        ),
-        field("Your computer's address", address),
-      );
-    }
     modal.append(
       field("Send them this link", url),
       button(
@@ -791,6 +785,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           .then(() => {
             importBrowserStudio(state.cwd);
             sync();
+            return settings.discover();
           })
           .catch(error);
       } else store.open(shell, state.cwd, error, sync, (key, value) => party.ask("set", { key, value }));
@@ -818,6 +813,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       (current
         ? `${desks.length} ${desks.length === 1 ? "worker" : "workers"}`
         : `${desks.length} unassigned`) + (bays > 1 ? ` · ${bays} bays` : "");
+    connect.hidden = !party.owner || state.models.length > 0 || performance.now() < settled;
     scene?.people(party.walkers.values());
     for (const b of [recruit, greenlight, meet, batButton, gunButton]) b.hidden = !party.mayAct;
     const walkers = [...party.walkers.values()];
@@ -1235,7 +1231,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           model: model(),
           names,
           harnesses: harnesses.map((h) => {
-            if (breed(installed(h)).talksOnly) throw new Error(`${h} can only talk. Pick another harness.`);
+            if (talksOnly(installed(h))) throw new Error(`${h} can only talk. Pick another harness.`);
             return installed(h);
           }),
           looks: spare.map((look, i) => parseOutfit(looks[i]) ?? look),
@@ -1325,7 +1321,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   }
   const noModel = () =>
     party.owner
-      ? "No model is ready. Connect one in Admin first."
+      ? "No model is ready. Connect one under Settings first."
       : "You have no models here yet. Ask the studio's owner to allow some.";
   // Grouped by provider, so it is plain whose account a choice uses.
   function modelSelect(state: ShellState) {
@@ -1354,7 +1350,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const model = modelSelect(state);
     let names = freshNames(team.length, takenNames());
     const looks = randomOutfits(team.length);
-    const ready = state.harnesses.filter((h) => h.available !== false && !breed(h.id).talksOnly);
+    const ready = state.harnesses.filter((h) => h.available !== false && !talksOnly(h.id));
     // A mixed team by default. A harness that isn't installed is replaced by the studio's own.
     const usual = ["pig-codex", "pig-atelier", "pig-hermes", "pig-opencode", "pig-lumon"];
     const harnesses = usual.map((id) => (ready.some((h) => h.id === id) ? id : "pig-lumon"));
@@ -1579,13 +1575,30 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     return { done: sent.then(refresh) };
   }
   const intervening = new Set<string>();
+  const yelps = [
+    "Ow! I'm calling Human Resources.",
+    "Hey! That goes in my incident report.",
+    "Ouch! I was on my break.",
+    "Please enjoy each swing equally.",
+    "My lawyer is also a pig.",
+    "Not the snout!",
+  ];
+  let yelped = 0;
   async function bonk(id: string) {
-    if (!party.mayAct) return;
     if (transit.has(id)) {
       notify("This worker is walking to their desk.");
       return;
     }
-    scene?.bonk(id);
+    const preview = id.startsWith("seat:");
+    const busy = !preview && party.mayAct && running.has(id);
+    scene?.bonk(
+      id,
+      preview
+        ? "Ow! I don't even work here yet. Press E to hire me."
+        : busy
+          ? "Okay, okay! I'm stopping."
+          : yelps[yelped++ % yelps.length],
+    );
     reticle.animate(
       [
         { transform: "translate(-50%,-50%) scale(3.6)", background: "#e86431" },
@@ -1593,15 +1606,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       ],
       { duration: 320, easing: "ease-out" },
     );
+    if (preview || !party.mayAct) return;
     if (intervening.has(id)) {
       notify("Already answering HR.");
       return;
     }
     const run = await currentRun(id);
-    if (!run) {
-      notify("“I’m calling Human Resources!”");
-      return;
-    }
+    if (!run) return;
     // A print-mode run reads nothing after its prompt, so Roam rejects an interrupt.
     // Stop it and give the intervention its own turn in the same conversation.
     intervening.add(id);
@@ -1620,6 +1631,15 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           (partial ? `\n\nYour reply was cut off here:\n${partial}` : ""),
       );
       await done;
+      const reply = view().activeDurableId === id ? view().messages.at(-1) : undefined;
+      if (reply?.role === "assistant" && reply.content.trim())
+        scene?.say(
+          id,
+          reply.content
+            .replace(/[*_`#]+/g, "")
+            .trim()
+            .slice(0, 170),
+        );
     } finally {
       intervening.delete(id);
     }
@@ -2129,6 +2149,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   function interact(t: Target, armed: boolean) {
     if (t.kind === "meeting") meeting();
     else if (t.kind === "armory") armory.click();
+    else if (armed) void bonk(t.id).catch(error);
     else if (t.kind === "portal") {
       const plan = directory.current();
       // The wall screen of a game room starts its game.
@@ -2145,7 +2166,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         (wings.find((w) => w.id === directory.active) ?? wings[0]).seats.find((d) => d.id === t.id)
           ?.harness || undefined,
       );
-    } else void (armed ? bonk(t.id) : inspect(t.id)).catch(error);
+    } else void inspect(t.id).catch(error);
   }
   const shortcuts: Record<string, HTMLButtonElement> = {
     KeyH: recruit,
@@ -2203,7 +2224,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   );
   void createScene(canvas, drawer, shell, signal, {
     interact,
-    hover: (text) => (target.textContent = text ? `E   ${text}` : ""),
+    seated: (id) =>
+      !id.startsWith("seat:") ||
+      (wings.find((w) => w.id === directory.active) ?? wings[0]).seats.some(
+        (d) => d.id === id && d.status === "Available",
+      ),
+    hover: (text) => (target.textContent = text),
     paused: () => modal.open || !drawer.hidden || selecting,
     crossed(id) {
       directory.enter(id);

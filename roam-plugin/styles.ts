@@ -116,6 +116,15 @@ export const LUMON_CSS = `
 .b2 button.b2-you{padding:5px 12px;background:#dcebe0}
 .b2 .b2-hire select{padding:2px 4px;font-size:12px;min-height:0;width:100%}
 .b2-models{display:grid;gap:6px;max-height:44vh;overflow:auto}
+.b2-settings,.b2-list{display:grid;gap:12px;min-width:0}
+.b2-list{gap:4px}
+.b2-list .b2-row{justify-content:space-between;flex-wrap:nowrap;min-height:40px;border-bottom:1px solid var(--line)}
+.b2-list .b2-row>span{display:grid;min-width:0}
+.b2-settings .b2-tabs button:last-child{margin-left:0}
+.b2-settings .b2-person{display:flex;align-items:center;gap:10px}
+.b2-settings a,.b2-said a{color:var(--teal);overflow-wrap:anywhere}
+.b2-said{min-height:60px;user-select:text}
+.b2-modal>.b2-tabs button:last-child{margin-left:0}
 .b2-models summary{display:flex;align-items:center;gap:8px;padding:6px 2px;cursor:pointer;font-weight:600}
 .b2-models summary small{margin-left:auto}
 .b2-models summary input{width:15px;height:15px;margin:0;accent-color:var(--ink)}

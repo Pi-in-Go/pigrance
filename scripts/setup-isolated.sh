@@ -12,52 +12,15 @@ PLUGINS_DIR="$ISO_ROOT/data/$INSTANCE_NAME/plugins"
 mkdir -p "$BIN_DIR" "$AGENT_DIR/skills" "$PLUGINS_DIR"
 ln -sfn "$REPO_DIR/kit" "$AGENT_DIR/skills/game-kit"
 
-# The standalone harnesses ship different SDKs. Give each the same model
-# definitions but never load the studio's Go extensions into another SDK.
 real_pig="$(PATH=":$PATH:" && PATH="${PATH//:$BIN_DIR:/:}" && command -v pig)"
 [[ "$real_pig" != "$BIN_DIR/pig" ]] || { echo "Install pig first." >&2; exit 1; }
-# A chat remembers the tools of the harness that ran it last, and harnesses name theirs differently. Name the
-# tools of those that would otherwise come back without any after a change of harness.
 FILE_TOOLS=read,bash,edit,write,grep,find,ls
-launcher=$(mktemp "$BIN_DIR/.launch.XXXXXX")
-cat >"$launcher" <<EOF
-#!/bin/bash
-if [[ " \$* " == *" -p "* ]]; then set -- --tools $FILE_TOOLS,studio_report,studio_roster "\$@"; fi
-exec "$real_pig" "\$@"
-EOF
-chmod 0755 "$launcher"
-mv -f "$launcher" "$BIN_DIR/pig"
-for harness in pig-codex pig-opencode pig-hermes pig-atelier pig-dsh; do
-  source_bin="$HOME/.local/bin/$harness"
-  [[ -x "$source_bin" ]] || continue
-  agent="$ISO_ROOT/home/.pig/harnesses/$harness"
-  mkdir -p "$agent"
-  if [[ ! -e "$agent/models.json" && ! -L "$agent/models.json" ]]; then
-    ln -s "$AGENT_DIR/models.json" "$agent/models.json"
-  fi
-  if [[ ! -e "$agent/settings.json" ]]; then
-    printf '%s\n' '{"defaultProvider":"stencil","defaultModel":"deepseek/deepseek-v4.1-flash"}' > "$agent/settings.json"
-  fi
-  # The game kit is a skill every harness finds by itself.
-  mkdir -p "$agent/skills"
-  ln -sfn "$REPO_DIR/kit" "$agent/skills/game-kit"
-  # One sign-in for the whole studio. A harness that has its own keeps it.
-  if [[ ! -e "$agent/auth.json" || "$(tr -d '[:space:]' < "$agent/auth.json")" == "{}" ]]; then
-    ln -sfn "$AGENT_DIR/auth.json" "$agent/auth.json"
-  fi
-  # Replace the launcher atomically; never write through a binary symlink.
-  launcher=$(mktemp "$BIN_DIR/.launch.XXXXXX")
-  tools=""
-  [[ "$harness" != pig-atelier ]] || tools=" --tools $FILE_TOOLS"
-  printf '#!/bin/bash\nexport PIG_CODING_AGENT_DIR=%q\nexec %q%s "$@"\n' "$agent" "$source_bin" "$tools" > "$launcher"
-  chmod 0755 "$launcher"
-  mv -f "$launcher" "$BIN_DIR/$harness"
-done
 
 if [[ ! -d "$REPO_DIR/scripts/node_modules/phaser" ]]; then
   (cd "$REPO_DIR/scripts" && npm ci --ignore-scripts --no-audit --no-fund)
 fi
-for tool in studio-play studio-capture studio-proof studio-test studio-state studio-report studio-kit; do
+for tool in studio-play studio-capture studio-proof studio-test studio-state studio-report studio-kit \
+  studio-harnesses studio-login studio-share; do
   ln -sfn "$REPO_DIR/scripts/$tool.mjs" "$BIN_DIR/$tool"
 done
 
@@ -98,6 +61,8 @@ mv -f "$launcher" "$BIN_DIR/pig-lumon"
 }
 EOF
 
+[[ -e "$AGENT_DIR/auth.json" || -L "$AGENT_DIR/auth.json" ]] || (umask 077 && echo "{}" >"$AGENT_DIR/auth.json")
+
 # 3. Seed isolated settings.json registering stencil + studio-reporter extensions for direct `pig` runs too
 # Keep an existing file: it holds the model the user chose.
 [[ -e "$AGENT_DIR/settings.json" ]] || cat >"$AGENT_DIR/settings.json" <<EOF
@@ -111,7 +76,10 @@ EOF
 }
 EOF
 
-# 4. Sync the studio's own plugin without removing unrelated files.
+# 4. Every other PiG harness on this computer.
+PIG_CODING_AGENT_DIR="$AGENT_DIR" node "$REPO_DIR/scripts/studio-harnesses.mjs" >/dev/null
+
+# 5. Sync the studio's own plugin without removing unrelated files.
 mkdir -p "$PLUGINS_DIR/lumon-studio"
 cp -R "$REPO_DIR/roam-plugin/." "$PLUGINS_DIR/lumon-studio/"
 

@@ -38,12 +38,16 @@ export default defineFacet((host) => {
         for (const [id, label] of [
           ["floor", "3D Studio Floor"],
           ["coding", "2D Coding"],
+          ["settings", "Settings"],
           ["admin", "Admin"],
         ]) {
           const btn = document.createElement("button");
           btn.dataset.route = id;
           btn.textContent = label;
-          btn.onclick = () => navigate(id);
+          btn.onclick = () => {
+            navigate(id === "settings" ? "floor" : id);
+            if (id === "settings") changes.dispatchEvent(new Event("settings"));
+          };
           nav.append(btn);
         }
         const exit = document.createElement("button");
@@ -90,10 +94,13 @@ export default defineFacet((host) => {
             dispose = undefined;
           }
         }
+        const settings = () => stage.dispatchEvent(new Event("settings"));
         update();
         changes.addEventListener("change", update);
+        changes.addEventListener("settings", settings);
         return () => {
           changes.removeEventListener("change", update);
+          changes.removeEventListener("settings", settings);
           dispose?.();
           el.replaceChildren();
         };

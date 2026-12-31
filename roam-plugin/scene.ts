@@ -4,7 +4,8 @@ import { print, surface, type Engine } from "./office";
 import { hands, type Gear } from "./hands";
 import { campus, type Transfer } from "./campus";
 import { obstructed, WIDTH, type Wing } from "./floor-plan";
-import { pedestrian, type Pedestrian } from "./workstation";
+import { pedestrian, spoken, type Pedestrian } from "./workstation";
+import { play, wakeSound } from "./sound";
 import type { Spot, Walker } from "./party";
 
 export type Target = { kind: "desk" | "meeting" | "portal" | "armory"; id: string; label: string };
@@ -25,7 +26,9 @@ export interface StudioScene {
   equip(gear: Gear): void;
   walk(): void;
   syncInput(): void;
-  bonk(id: string): void;
+  // Hit a worker with what is in hand. They say `line`.
+  bonk(id: string, line: string): void;
+  say(id: string, line: string): void;
   // Where this window's director stands, and the other directors on the floor.
   spot(): Spot | undefined;
   people(walkers: Iterable<Walker>): void;
@@ -88,7 +91,9 @@ export async function createScene(
   shell: PiGRoamShell,
   signal: AbortSignal,
   callbacks: {
-    interact: (target: Target, bat: boolean) => void;
+    interact: (target: Target, hit: boolean) => void;
+    // Whether somebody sits there who can be hit.
+    seated: (id: string) => boolean;
     hover: (text: string) => void;
     locked: (active: boolean) => void;
     paused: () => boolean;
@@ -389,9 +394,12 @@ export async function createScene(
     targetYaw = yaw + Math.atan2(Math.sin(angle), Math.cos(angle));
     targetPitch = -Math.atan2(p.y - 1.2, Math.max(1.5, Math.hypot(actor.x - p.x, actor.z - p.z)));
   }
+  // How far a fist reaches. A click from farther away inspects.
+  const REACH = 2.6;
   const ray = new T.Raycaster(),
     coords = new T.Vector2(),
     hits: Three.Intersection[] = [];
+  let distance = Infinity; // to what the last pick found
   ray.far = 13;
   function pick(x = 0, y = 0) {
     coords.set(x, y);
@@ -408,8 +416,15 @@ export async function createScene(
         result = target;
       }
     }
+    distance = closest;
     return result;
   }
+  const inReach = (target?: Target) =>
+    gear === "hands" &&
+    lookActive &&
+    target?.kind === "desk" &&
+    callbacks.seated(target.id) &&
+    distance < REACH;
   function blocked(x: number, z: number) {
     const wing = wings[Math.round(x / WIDTH)];
     return !wing || x < -11.65 || x > wings[wings.length - 1].x + 11.65 || obstructed(wing, x, z);
@@ -459,6 +474,7 @@ export async function createScene(
         return;
       if (e.code.startsWith("Arrow")) e.preventDefault();
       if (e.repeat) return;
+      wakeSound();
       if (e.code === "Escape") {
         stopFollowing();
         wantsLook = false;
@@ -526,38 +542,25 @@ export async function createScene(
     return ray.ray.at(surface ? Math.max(0.3, surface.distance - 0.04) : 40, strike);
   }
   function use(target?: Target) {
-    if (gear === "hands") {
+    const worker = target?.kind === "desk" && callbacks.seated(target.id) ? target : undefined;
+    if (gear === "hands" && !inReach(target)) {
       if (target) callbacks.interact(target, false);
       return;
     }
     dirty = true;
-    const worker = target?.kind === "desk" && !target.id.startsWith("seat:") ? target : undefined;
-    if (gear === "bat") {
-      view.fire();
-      if (worker) callbacks.interact(worker, true);
+    if (gear === "gun") {
+      play("shot");
+      view.fire(impact(worker?.id), worker && (() => callbacks.interact(worker, true)));
       return;
     }
-    sound(520, 130, 0.07);
-    view.fire(impact(worker?.id), worker && (() => callbacks.interact(worker, true)));
-  }
-  function sound(from: number, to: number, length: number) {
-    if (!window.AudioContext) return;
-    const ac = new AudioContext(),
-      osc = ac.createOscillator(),
-      gain = ac.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(from, ac.currentTime);
-    osc.frequency.exponentialRampToValueAtTime(to, ac.currentTime + length);
-    gain.gain.setValueAtTime(0.18, ac.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + length + 0.02);
-    osc.connect(gain).connect(ac.destination);
-    osc.onended = () => void ac.close();
-    osc.start();
-    osc.stop(ac.currentTime + length + 0.03);
+    play("swing");
+    view.fire();
+    if (worker) callbacks.interact(worker, true);
   }
   canvas.addEventListener(
     "pointerdown",
     (e) => {
+      wakeSound();
       if (e.button !== 0 || callbacks.paused()) return;
       if (lookActive) {
         use(pick());
@@ -692,11 +695,17 @@ export async function createScene(
     applyCamera();
     if (view.tick(dt, Boolean(forward || right))) dirty = true;
     renderer.render(room, camera);
-    const text = lookActive ? pick()?.label || "" : "";
+    const seen = lookActive ? pick() : undefined;
+    const text = seen ? (inReach(seen) ? "Click  Punch   ·   " : "") + `E   ${seen.label}` : "";
     if (text !== label) {
       label = text;
       callbacks.hover(text);
     }
+  }
+  function say(id: string, line: string) {
+    building.rig(id)?.say(line);
+    // The bubble goes away by itself only while frames are drawn.
+    animateUntil = Math.max(animateUntil, performance.now() + spoken(line) + 200);
   }
   syncInput();
   frame = requestAnimationFrame(draw);
@@ -723,11 +732,13 @@ export async function createScene(
       view.equip(value);
       dirty = true;
     },
-    bonk(id: string) {
-      animateUntil = performance.now() + 700;
-      building.bonk(id);
-      sound(240, 75, 0.14);
+    bonk(id: string, line: string) {
+      play(gear);
+      play("squeal");
+      building.rig(id)?.bonk(line);
+      say(id, line);
     },
+    say,
     people,
     spot() {
       const wing = wings[active];

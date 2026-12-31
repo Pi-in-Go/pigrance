@@ -1,10 +1,32 @@
 import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 
-const FPS = 15;
+const FPS = 15,
+  KEEP = 60;
+
+// Workers test many times an hour. Keep the newest captures and those a report or a game still shows.
+async function tidy(dir) {
+  const files = await Promise.all(
+    (await readdir(dir)).map(async (name) => ({
+      name,
+      at: (await stat(`${dir}/${name}`).catch(() => null))?.mtimeMs,
+    })),
+  );
+  const old = files
+    .filter((f) => f.at)
+    .sort((a, b) => b.at - a.at)
+    .slice(KEEP);
+  if (!old.length) return;
+  const reports = (await readdir(".lumon/reports").catch(() => [])).map((name) => `.lumon/reports/${name}`);
+  const shown = await Promise.all(
+    [...reports, ".lumon/studio.json"].map((path) => readFile(path, "utf8").catch(() => "")),
+  );
+  for (const { name } of old)
+    if (!shown.some((text) => text.includes(name))) await rm(`${dir}/${name}`, { force: true });
+}
 
 // Open a game in a fresh browser that can reach nothing but the game's own origin.
 export async function openGame(url) {
@@ -45,6 +67,7 @@ export async function openGame(url) {
 export async function record(page) {
   const dir = ".lumon/captures";
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  await tidy(dir);
   const name = `${dir}/${randomUUID()}`;
   const recordingPath = `${name}.mp4`;
   let frame = await page.screenshot({ type: "jpeg", quality: 85 });

@@ -5,17 +5,17 @@ description: Engines, physics, effects and guides for building browser games in 
 
 # Game kit
 
-Games here are static folders: no build step, no network, no CDN. `studio-kit add` copies a pinned library into the game's `vendor/` folder.
+Games here are static folders: no build step, no network, no CDN. `.lumon/bin/studio-kit add` copies a pinned library into the game's `vendor/` folder.
 
 ## Choose an engine
 
 | Game | Use | Command |
 | --- | --- | --- |
 | One screen, few objects, a drawn look | Canvas 2D | nothing to add |
-| 2D with many sprites, tilemaps, cameras, tweens or arcade physics | Phaser 4 | `studio-kit add <game folder> phaser` |
-| 3D | three.js | `studio-kit add <game folder> three` |
-| 3D with real collisions, stacking, vehicles or ragdolls | three.js and Rapier | `studio-kit add <game folder> three rapier` |
-| Blood, goo, sparks, dust, confetti | impacts, in 2D or 3D | `studio-kit add <game folder> impacts` |
+| 2D with many sprites, tilemaps, cameras, tweens or arcade physics | Phaser 4 | `.lumon/bin/studio-kit add <game folder> phaser` |
+| 3D | three.js | `.lumon/bin/studio-kit add <game folder> three` |
+| 3D with real collisions, stacking, vehicles or ragdolls | three.js and Rapier | `.lumon/bin/studio-kit add <game folder> three rapier` |
+| Blood, goo, sparks, dust, confetti | impacts, in 2D or 3D | `.lumon/bin/studio-kit add <game folder> impacts` |
 
 three.js extras are added by name with everything they import, for example `three/addons/postprocessing/UnrealBloomPass.js`, `three/addons/postprocessing/EffectComposer.js`, `three/addons/loaders/GLTFLoader.js`, `three/addons/utils/BufferGeometryUtils.js`.
 
@@ -25,8 +25,8 @@ The command prints the exact `<script>` or import map to paste. Do not change fi
 
 Your memory of these libraries is probably of an older version.
 
-- `studio-kit guides` lists the guides. The Phaser ones are its authors' own, for the version you get here. Read `phaser4-core` first, then the ones you need, such as `physics-arcade`, `particles`, `tilemaps` or `cameras`.
-- `studio-kit guide <name>` prints one.
+- `.lumon/bin/studio-kit guides` lists the guides. The Phaser ones are its authors' own, for the version you get here. Read `phaser4-core` first, then the ones you need, such as `physics-arcade`, `particles`, `tilemaps` or `cameras`.
+- `.lumon/bin/studio-kit guide <name>` prints one.
 
 ## Physics with Rapier
 
@@ -60,4 +60,4 @@ Every important event needs four answers in the same frame: something seen, some
 
 ## Make it testable
 
-`window.game` is plain JSON, refreshed every frame, with `state` of "title", "playing", "won" or "lost". `studio-test` plays `playtest.json` and then presses random keys. State what must always be true with an `always` step near the start, such as `{"always":"game.score >= 0"}` or `{"always":"game.energy <= 100"}`.
+`window.game` is plain JSON, refreshed every frame, with `state` of "title", "playing", "won" or "lost". `.lumon/bin/studio-test` plays `playtest.json` and then presses random keys. State what must always be true with an `always` step near the start, such as `{"always":"game.score >= 0"}` or `{"always":"game.energy <= 100"}`.

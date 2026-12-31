@@ -1,6 +1,4 @@
-.envrc.local
-.roam-isolated/
 .lumon/
-*.log
 .DS_Store
 node_modules/
+.roam-isolated/

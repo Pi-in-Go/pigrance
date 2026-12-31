@@ -116,7 +116,7 @@ export const LUMON_CSS = `
 .b2 button.b2-you{padding:5px 12px;background:#dcebe0}
 .b2 .b2-hire select{padding:2px 4px;font-size:12px;min-height:0;width:100%}
 .b2-models{display:grid;gap:6px;max-height:44vh;overflow:auto}
-.b2-settings,.b2-list{display:grid;gap:12px;min-width:0}
+.b2-settings,.b2-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
 .b2-list{gap:4px}
 .b2-list .b2-row{justify-content:space-between;flex-wrap:nowrap;min-height:40px;border-bottom:1px solid var(--line)}
 .b2-list .b2-row>span{display:grid;min-width:0}

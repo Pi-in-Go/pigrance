@@ -5,6 +5,9 @@ import { store } from "./store";
 // models run on the owner's accounts. Only the owner can change the rules, and the owner's window checks them before it starts any work.
 export const EVERYONE = "everyone";
 const prefix = "access:";
+// Another vendor's agent works on the owner's account there. A rule names it as if it were a model of this provider.
+export const AGENTS = "agent";
+export const agentRule = (harness: string) => `${AGENTS}/${harness}`;
 
 export const providerOf = (model: string) => model.split("/")[0];
 
@@ -22,10 +25,12 @@ export const mayUse = (person: string, model: string) => matches(ruleFor(person)
 
 export function describe(rule: string[] | undefined) {
   if (!rule?.length) return "No models";
-  const whole = rule.filter((entry) => entry.endsWith("/*")).map(providerOf);
-  const single = rule.length - whole.length;
+  const count = (n: number, what: string) => (n ? [`${n} ${what}${n === 1 ? "" : "s"}`] : []);
+  const [agents, models] = [true, false].map((own) => rule.filter((e) => (providerOf(e) === AGENTS) === own));
+  const whole = models.filter((entry) => entry.endsWith("/*")).map(providerOf);
   return [
     ...whole.map((p) => `All of ${p}`),
-    ...(single ? [`${single} model${single === 1 ? "" : "s"}`] : []),
+    ...count(models.length - whole.length, "model"),
+    ...(agents.includes(AGENTS + "/*") ? ["All other agents"] : count(agents.length, "agent")),
   ].join(", ");
 }

@@ -1,3 +1,4 @@
+import { harnessName } from "./casting";
 import type * as Three from "three";
 import { head, type Look } from "./characters";
 import { furniture, print, shade, surface, type Engine } from "./office";
@@ -425,7 +426,7 @@ export function workstation(T: Engine, index: number, desk: Desk): Rig {
     c.fillText(desk.status.toUpperCase(), 24, 52);
     c.font = "22px monospace";
     c.textAlign = "right";
-    c.fillText(desk.harness, 488, 50, 225);
+    c.fillText(harnessName(desk.harness), 488, 50, 225);
     c.textAlign = "left";
     c.fillRect(24, 70, 464, 2);
     if (desk.shot) {

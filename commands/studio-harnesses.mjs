@@ -1,12 +1,32 @@
 #!/usr/bin/env node
-// Print every PiG harness installed on this computer as [{id, runs, builds, why}]. Each is asked once, with this person's
-// own extensions and a model server made here, which tools it has. One without file or shell tools can only talk; one that
-// does not answer can't work here. `again` asks those another time.
+// Everyone who can work here, as JSON: the PiG harnesses on this computer, piglets, and other agents that speak ACP.
+// Each is tried once, and again when it changed. PiG Roam finds harnesses by itself; the others that work get a small
+// plugin folder beside this one, which Roam reads while it runs.
+//   studio-harnesses [again]                      [{id, name, kind, runs, builds, why, model, look}]; again: retry failures
+//   studio-harnesses folders                      the folders piglets come from
+//   studio-harnesses add-agent <name> <command>   an agent of your own, such as "goose acp"
+//   studio-harnesses remove-agent <id>
+//   studio-harnesses add-folder|remove-folder <path>
+//   studio-harnesses add-piglet <path|npm:name|git:url>
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { AUTH_REQUIRED, connect, modelName, models } from "./lib/acp.mjs";
+import * as crew from "./lib/crew.mjs";
+import { quote, which } from "./lib/shell.mjs";
 import { agentDir, state } from "./lib/state.mjs";
 
 const record = join(state, "harnesses.json");
@@ -56,11 +76,13 @@ async function copyAgent(to) {
 function reason(said) {
   const blocked = [...said.matchAll(/^Error: Failed to load extension ".*?([^/"]+)"/gm)].map((m) => m[1]);
   if (blocked.length) return `It can't start with your PiG extension ${[...new Set(blocked)].join(", ")}`;
-  return /^Error: (.{1,200})/m.exec(said)?.[1] ?? "It does not take messages from PiG Roam";
+  const piglet = /^warning: piglet .*?: Piglet .*?: ([^]{1,240}?)\npig:/m.exec(said)?.[1];
+  if (piglet) return `Its file has a mistake: ${piglet.replace(/\s+/g, " ")}`;
+  return /^error: (.{1,200})/im.exec(said)?.[1] ?? "It does not take messages from PiG Roam";
 }
 
 // The tools a harness offers a model, or null when it does not speak the protocol PiG Roam runs it with.
-async function probe(paths) {
+async function probe(starts) {
   const offered = new Map(),
     said = new Map();
   const server = http.createServer((req, res) => {
@@ -88,7 +110,7 @@ async function probe(paths) {
   const dir = await mkdtemp(join(tmpdir(), "studio-harness-"));
   try {
     await Promise.all(
-      paths.map(async ([id, path]) => {
+      starts.map(async ([id, [path, ...own]]) => {
         const agent = join(dir, id);
         await copyAgent(agent);
         await writeFile(join(agent, "auth.json"), "{}");
@@ -101,6 +123,7 @@ async function probe(paths) {
         };
         await writeFile(join(agent, "models.json"), JSON.stringify({ providers: { probe: provider } }));
         const args = [
+          ...own,
           "-p",
           "--mode",
           "json",
@@ -114,7 +137,8 @@ async function probe(paths) {
           cwd: agent,
           env: { ...process.env, PIG_CODING_AGENT_DIR: agent },
           stdio: ["ignore", "pipe", "pipe"],
-          timeout: 20_000,
+          // A piglet with extensions is built the first time.
+          timeout: own.length ? 120_000 : 20_000,
         });
         const hear = (d) => said.set(id, ((said.get(id) ?? "") + d).slice(-8000));
         child.stdout.on("data", hear);
@@ -127,34 +151,201 @@ async function probe(paths) {
     await rm(dir, { recursive: true, force: true });
   }
   return (id) => {
-    const tools = offered.get(id) ?? null;
-    return { tools, ...(tools ? {} : { why: reason(said.get(id) ?? "") }) };
+    const tools = offered.get(id);
+    if (!tools) return { runs: false, builds: false, why: reason(said.get(id) ?? "") };
+    return { runs: true, builds: tools.some((name) => builds.test(name)) };
   };
 }
 
-await mkdir(state, { recursive: true, mode: 0o700 });
-const known = JSON.parse(await readFile(record, "utf8").catch(() => "{}"));
-const found = await installed(),
-  added = await extensions();
-for (const each of found.values()) each.stamp += added;
-const again = process.argv[2] === "again";
-const news = [...found].filter(
-  ([id, { stamp }]) => known[id]?.stamp !== stamp || (again && !known[id].tools),
-);
-if (news.length) {
-  const answer = await probe(news.map(([id, { path }]) => [id, path]));
-  for (const [id, { stamp }] of news) known[id] = { stamp, ...answer(id) };
+// Open a session with an agent and close it again. That costs nothing, and tells whether it is signed in.
+async function meet(a) {
+  if (!a.program) return { runs: false, builds: false, why: `${a.needs ?? a.command[0]} is not installed` };
+  const dir = await mkdtemp(join(tmpdir(), "studio-agent-"));
+  let agent, timer;
+  try {
+    if (!(await crew.adapterReady(a))) await crew.fetchAdapter(a);
+    const { command, env } = await crew.launch(a);
+    let signedOut = false;
+    agent = connect(command, {
+      cwd: dir,
+      env,
+      detached: true,
+      update(method, { state }) {
+        if (method === "auth/status_update") signedOut = state === "unauthenticated";
+      },
+    });
+    const late = new Promise((_, fail) => {
+      timer = setTimeout(() => fail(new Error(agent.reason() || "It did not answer in 40 seconds")), 40_000);
+    });
+    const session = await Promise.race([
+      late,
+      agent.initialize().then(async ({ agentCapabilities: can }) => {
+        const made = await agent.request("session/new", { cwd: dir, mcpServers: [] });
+        const end = ["delete", "close"].find((way) => can?.sessionCapabilities?.[way]);
+        // Leave nothing of this in the person's list of chats.
+        if (end) await agent.request(`session/${end}`, { sessionId: made.sessionId }).catch(() => {});
+        return made;
+      }),
+    ]);
+    if (signedOut) return { runs: false, builds: false, why: crew.signIn(a) };
+    return { runs: true, builds: true, model: modelName(models(agent, session.sessionId, session)) };
+  } catch (e) {
+    return {
+      runs: false,
+      builds: false,
+      why: e.code === AUTH_REQUIRED ? crew.signIn(a) : e.message.slice(0, 300),
+    };
+  } finally {
+    clearTimeout(timer);
+    agent?.kill();
+    setTimeout(() => agent?.kill("SIGKILL"), 1500).unref();
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
 }
-for (const id of Object.keys(known)) if (!found.has(id)) delete known[id];
-await writeFile(record + ".tmp", JSON.stringify(known, null, 1));
-await rename(record + ".tmp", record);
-console.log(
-  JSON.stringify(
-    Object.entries(known).map(([id, { tools, why }]) => ({
-      id,
-      runs: Boolean(tools),
-      builds: Boolean(tools?.some((name) => builds.test(name))),
-      why,
-    })),
-  ),
-);
+
+const bridge = "pigrance-acp";
+const own = dirname(import.meta.dirname);
+const slug = (name) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+async function put(path, text, mode) {
+  if ((await readFile(path, "utf8").catch(() => "")) === text) return;
+  const next = `${path}.${process.pid}`;
+  await writeFile(next, text);
+  if (mode) await chmod(next, mode);
+  await rename(next, path);
+}
+// Roam starts only commands from the folders it knows, so the bridge gets one short name there.
+async function register(all) {
+  const plugins = dirname(own);
+  if (basename(plugins) !== "plugins") return;
+  const wanted = new Map(all.filter((h) => h.manifest && h.runs).map((h) => [`${basename(own)}-${h.id}`, h]));
+  for (const name of await readdir(plugins)) {
+    const made = JSON.parse(
+      await readFile(join(plugins, name, "package.json"), "utf8").catch(() => "{}"),
+    ).pigrance;
+    if (made && !wanted.has(name)) await rm(join(plugins, name), { recursive: true });
+  }
+  if (all.some((h) => h.kind === "agent" && h.runs)) {
+    const bin = join(homedir(), ".local/bin");
+    await mkdir(bin, { recursive: true });
+    const run = `exec ${quote(process.execPath)} ${quote(join(own, "commands/acp.mjs"))} "$@"`;
+    await put(join(bin, bridge), `#!/bin/sh\nPATH=${quote(process.env.PATH)}\nexport PATH\n${run}\n`, 0o755);
+  }
+  for (const [name, { id, name: label, manifest }] of wanted) {
+    await mkdir(join(plugins, name), { recursive: true });
+    const about = { name: `@pigrance/${id}`, private: true, pigrance: true };
+    await put(join(plugins, name, "package.json"), JSON.stringify(about) + "\n");
+    await put(join(plugins, name, "harness.json"), JSON.stringify({ id, label, ...manifest }) + "\n");
+  }
+}
+
+async function list(again) {
+  await mkdir(state, { recursive: true, mode: 0o700 });
+  const known = JSON.parse(await readFile(record, "utf8").catch(() => "{}"));
+  const [{ looks }, mine, added, found] = await Promise.all([
+    crew.shipped(),
+    crew.config(),
+    extensions(),
+    installed(),
+  ]);
+  const all = [...found].map(([id, { path, stamp }]) => ({
+    id,
+    kind: "pig",
+    start: [path],
+    stamp: stamp + added,
+  }));
+  const pig = found.get("pig");
+  const { id: self, label } = JSON.parse(await readFile(join(own, "harness.json"), "utf8"));
+  // The studio's own worker is PiG with the studio's instructions, so what holds for one holds for the other.
+  if (pig) all.unshift({ id: self, name: label, kind: "pig", start: [pig.path], stamp: pig.stamp + added });
+  if (pig)
+    for (const { id, path, about, stamp } of await crew.piglets())
+      all.push({
+        id: `piglet-${id}`,
+        name: id,
+        kind: "piglet",
+        start: [pig.path, "--piglet", path],
+        stamp: `${path} ${stamp} ${pig.stamp}${added}`,
+        manifest: { binary: "pig", args: ["--no-stdin", "--piglet", path], description: about },
+      });
+  for (const a of await crew.agents()) {
+    const info = a.program && (await stat(a.program));
+    all.push({
+      id: `pig-acp-${a.id}`,
+      name: a.name,
+      kind: "agent",
+      added: a.added,
+      agent: a,
+      look: a.look,
+      stamp: JSON.stringify([a, info && [info.size, info.mtimeMs]]),
+      manifest: { binary: bridge, args: [a.id], description: `${a.name}, through the Agent Client Protocol` },
+    });
+  }
+  const news = all.filter((h) => {
+    const was = known[h.id];
+    return was?.runs === undefined || was.stamp !== h.stamp || (again && !was.runs);
+  });
+  const pigs = news.filter((h) => h.start);
+  const [answer] = await Promise.all([
+    pigs.length ? probe(pigs.map((h) => [h.id, h.start])) : undefined,
+    ...news
+      .filter((h) => h.agent)
+      .map(async (h) => (known[h.id] = { stamp: h.stamp, ...(await meet(h.agent)) })),
+  ]);
+  for (const h of pigs) known[h.id] = { stamp: h.stamp, ...answer(h.id) };
+  // A piglet of another project is out of sight here, not gone.
+  await put(record, JSON.stringify(known, null, 1));
+  for (const h of all) Object.assign(h, known[h.id]);
+  await register(all);
+  return all.map(({ id, name, kind, added, runs, builds, why, model, look }) => ({
+    id,
+    name,
+    kind,
+    added,
+    runs,
+    builds,
+    why,
+    model,
+    look: mine.looks[id] ?? look ?? looks[id],
+  }));
+}
+
+const [action, first = "", second = ""] = process.argv.slice(2);
+const edit = async (change) => {
+  const now = await crew.config();
+  change(now);
+  await crew.saveConfig(now);
+};
+if (action === "folders")
+  console.log(JSON.stringify({ all: await crew.pigletFolders(), added: (await crew.config()).piglets }));
+else if (action === "add-agent") {
+  const command = [...second.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+  const id = slug(first);
+  if (!id || !command.length)
+    throw new Error("Give the agent a name and the command that starts its ACP server.");
+  if (!(await which(command[0].startsWith("~") ? crew.home(command[0]) : command[0])))
+    throw new Error(`${command[0]} is not installed.`);
+  await edit(
+    (c) => (c.agents = [...c.agents.filter((a) => a.id !== id), { id, name: first.trim(), command }]),
+  );
+} else if (action === "remove-agent") await edit((c) => (c.agents = c.agents.filter((a) => a.id !== first)));
+else if (action === "add-folder") {
+  const path = crew.home(first);
+  if (!first || !(await stat(path).catch(() => null))?.isDirectory())
+    throw new Error(`There is no folder ${path}.`);
+  await edit((c) => (c.piglets = [...new Set([...c.piglets, path])]));
+} else if (action === "remove-folder")
+  await edit((c) => (c.piglets = c.piglets.filter((p) => crew.home(p) !== crew.home(first))));
+else if (action === "add-piglet") {
+  if (!first || first.startsWith("-")) throw new Error("Give a path, npm:name or git:url.");
+  const ref = /^(npm|git):/.test(first) ? first : crew.home(first);
+  const child = spawn("pig", ["piglet", "add", "--no-input", ref], { stdio: ["ignore", "pipe", "pipe"] });
+  let said = "";
+  for (const out of [child.stdout, child.stderr]) out.on("data", (d) => (said = (said + d).slice(0, 4000)));
+  const code = await new Promise((done) => child.on("close", done).on("error", () => done(1)));
+  if (code !== 0) throw new Error(/error: (.{1,240})/i.exec(said)?.[1] ?? "PiG could not add it.");
+} else if (action && action !== "again") throw new Error(`Unknown: ${action}`);
+else console.log(JSON.stringify(await list(action === "again")));

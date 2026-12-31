@@ -1,5 +1,5 @@
 import type { PiGRoamShell } from "@pig-roam/app/v1/web";
-import { assignment, breed, talksOnly, unfit } from "./casting";
+import { assignment, breed, harnessName, talksOnly, unfit } from "./casting";
 import { director } from "./people";
 import { quote, readFile, run, store, uid } from "./store";
 
@@ -76,7 +76,7 @@ export function productions() {
     .map(([key, value]) => ({ id: key.slice(prefix.length), game: value as Production }));
 }
 
-const harnessOf = (w: Crew) => assignment(w.id)?.harness ?? w.harness;
+export const harnessOf = (w: Crew) => assignment(w.id)?.harness ?? w.harness;
 export function temper(harness: string) {
   const { nature } = breed(harness);
   return nature && ` Your temperament: ${nature}. It colors how you talk, never how carefully you work.`;
@@ -245,7 +245,7 @@ export class Producer {
       if (!sent || abandoned) {
         const harness = harnessOf(w);
         if (unfit(harness) || talksOnly(harness)) {
-          const note = `${w.name} can't work on ${harness} here. Give them another harness under Character, then resume.`;
+          const note = `${w.name} can't work on ${harnessName(harness)} here. Give them another harness under Character, then resume.`;
           await this.pause(id, p, note, saved);
           return;
         }

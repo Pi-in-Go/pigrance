@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { state } from "./lib/state.mjs";
-import { onPath, quote } from "./lib/shell.mjs";
+import { quote, which } from "./lib/shell.mjs";
 
 const here = import.meta.dirname;
 const [action] = process.argv.slice(2);
@@ -103,7 +103,7 @@ else {
     await writeFile(project, cwd);
     const missing = [];
     if (!(await chrome())) missing.push("Google Chrome");
-    if (!(await onPath("ffmpeg"))) missing.push("FFmpeg");
+    if (!(await which("ffmpeg"))) missing.push("FFmpeg");
     console.log(JSON.stringify({ node: true, ...(await kit()), missing }));
   }
 }

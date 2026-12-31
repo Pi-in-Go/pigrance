@@ -1,6 +1,6 @@
 import type { PiGRoamShell, ShellState } from "@pig-roam/app/v1/web";
 import { EVERYONE, ownRule, providerOf } from "./access";
-import { breed, dress, plain, talksOnly } from "./casting";
+import { breed, crew, dress, plain, type Member } from "./casting";
 import { portrait } from "./characters";
 import { el, field } from "./dom";
 import { quote, run, store } from "./store";
@@ -112,16 +112,18 @@ export class Settings {
   private port = Number(location.port) || 80;
   shared = () => this.answer<Sharing>(`.lumon/bin/studio-share status ${this.port}`);
 
-  // Ask the harnesses installed on this computer what they can do. Those without file tools can't join a game team.
-  private broken: { id: string; why?: string }[] = [];
+  // Ask everything on this computer that could work here what it can do. New ones join while Roam runs.
   async discover(again = "") {
-    const list = await this.answer<{ id: string; runs: boolean; builds: boolean; why?: string }[]>(
-      `.lumon/bin/studio-harnesses ${again}`,
-    );
-    this.broken = list.filter((h) => !h.runs);
-    const ids = (some: { id: string }[]) => some.map((h) => h.id);
-    store.set("talkers", ids(list.filter((h) => h.runs && !h.builds)));
-    store.set("unfit", ids(this.broken));
+    const list = await this.answer<Member[]>(`.lumon/bin/studio-harnesses ${again}`);
+    if (JSON.stringify(list) !== JSON.stringify(crew())) store.set("crew", list);
+    const offered = new Set(this.host.shell.getState().harnesses.map((h) => h.id));
+    const works = new Set(list.filter((m) => m.runs).map((m) => m.id));
+    if (
+      [...works].some((id) => !offered.has(id)) ||
+      list.some((m) => !m.runs && m.kind !== "pig" && offered.has(m.id))
+    )
+      await this.host.shell.refreshData();
+    this.host.changed();
   }
 
   async open(tab: Tab = "models") {
@@ -368,40 +370,107 @@ export class Settings {
 
   private async harnesses() {
     const { host } = this;
-    const list = el("div", "b2-people");
-    for (const h of host.view().harnesses.filter((h) => h.available !== false)) {
-      const row = el("div", "b2-person"),
-        photo = el("span", "b2-photo"),
-        info = el("span");
-      photo.append(portrait(dress(h.id, plain), 96));
-      info.append(
-        el("strong", "", h.name || h.id),
-        el("small", "", talksOnly(h.id) ? "Talks only: no file tools" : "Builds games"),
+    const names = new Map(host.shell.getState().harnesses.map((h) => [h.id, h.name]));
+    const folders = await this.answer<{ all: string[]; added: string[] }>(
+      ".lumon/bin/studio-harnesses folders",
+    );
+    const edit = async (args: string, then = "") => {
+      await this.command(`.lumon/bin/studio-harnesses ${args}`);
+      await this.discover();
+      if (then) host.notify(then);
+      await this.open("harnesses");
+    };
+    const group = (kind: Member["kind"], title: string, about: string) => {
+      const ready = el("div", "b2-people"),
+        broken = el("details", "b2-list"),
+        why = el("summary");
+      broken.append(why);
+      for (const m of crew()) {
+        if (m.kind !== kind) continue;
+        const name = m.name || names.get(m.id) || m.id,
+          info = el("span");
+        const remove = () =>
+          host.button("Remove", () => edit(`remove-agent ${quote(m.id.replace(/^pig-acp-/, ""))}`));
+        if (m.runs) {
+          const row = el("div", "b2-person"),
+            photo = el("span", "b2-photo");
+          photo.append(portrait(dress(m.id, plain), 96));
+          const does = m.model || (m.builds ? "Builds games" : "Talks only: no file tools");
+          info.append(el("strong", "", name), el("small", "", does));
+          row.title = [m.id, breed(m.id).nature].filter(Boolean).join(": ");
+          row.append(photo, info);
+          if (m.added) row.append(remove());
+          ready.append(row);
+        } else {
+          const row = el("div", "b2-row");
+          info.append(el("strong", "", name), el("small", "", m.why ?? ""));
+          row.append(info);
+          if (m.added) row.append(remove());
+          broken.append(row);
+        }
+      }
+      const count = broken.childElementCount - 1;
+      why.textContent = `${count} installed, but can't work here. See why`;
+      return [el("span", "b2-code", title), el("p", "", about), ready, ...(count ? [broken] : [])];
+    };
+    const again = host.button(
+      "Look again",
+      async () => {
+        await host.shell.refreshData();
+        await this.discover("again");
+        await this.open("harnesses");
+      },
+      "primary",
+    );
+    const piglet = el("input"),
+      folder = el("input"),
+      agent = el("input"),
+      command = el("input");
+    piglet.placeholder = "npm:name, git:address or a file";
+    folder.placeholder = "~/my-piglets";
+    agent.placeholder = "Goose";
+    command.placeholder = "goose acp";
+    const beside = (label: string, input: HTMLInputElement, does: string, act: () => unknown) => {
+      const row = el("div", "b2-row");
+      row.append(
+        field(label, input),
+        host.button(does, () => (input.value.trim() ? act() : input.focus())),
       );
-      row.title = [h.id, breed(h.id).nature].filter(Boolean).join(": ");
-      row.append(photo, info);
-      list.append(row);
-    }
-    const broken = el("div", "b2-list");
-    for (const h of this.broken) {
+      return row;
+    };
+    const places = el("div", "b2-list");
+    for (const path of folders.all) {
       const row = el("div", "b2-row"),
         info = el("span");
-      info.append(el("strong", "", h.id), el("small", "", `Can't work here. ${h.why ?? ""}`));
+      info.append(el("small", "", path));
       row.append(info);
-      broken.append(row);
+      if (folders.added.includes(path))
+        row.append(host.button("Remove", () => edit(`remove-folder ${quote(path)}`)));
+      places.append(row);
     }
+    const own = el("div", "b2-fields");
+    own.append(field("Name", agent), field("Command that speaks ACP", command));
     return [
-      el("p", "", "Every PiG harness installed on this computer. Install or update one and look again."),
-      list,
-      broken,
-      host.button(
-        "Look again",
-        async () => {
-          await host.shell.refreshData();
-          await this.discover("again");
-          await this.open("harnesses");
-        },
-        "primary",
+      again,
+      ...group("pig", "PiG", "Every PiG harness installed on this computer."),
+      ...group(
+        "agent",
+        "Other agents",
+        "The vendors' own programs on this computer, through the Agent Client Protocol. They work on your accounts there, with the model shown, or with the one you pick in the studio if they have it.",
+      ),
+      own,
+      host.button("Add agent", async () => {
+        if (!agent.value.trim()) return agent.focus();
+        if (!command.value.trim()) return command.focus();
+        await edit(`add-agent ${quote(agent.value.trim())} ${quote(command.value.trim())}`);
+      }),
+      ...group("piglet", "Piglets", "Agents described in a file. They use the model you pick, like PiG."),
+      beside("Add a piglet", piglet, "Add", () =>
+        edit(`add-piglet ${quote(piglet.value.trim())}`, "Piglet added."),
+      ),
+      places,
+      beside("Take piglets from another folder too", folder, "Add folder", () =>
+        edit(`add-folder ${quote(folder.value.trim())}`),
       ),
     ];
   }

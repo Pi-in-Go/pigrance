@@ -17,7 +17,7 @@ Then open PiG Roam and press **Pigrance** at the top right. If Roam was open alr
 The first time it asks where your games live, and fetches the game kit in the background. **Settings → Tools** shows what is ready. It uses the accounts, models and harnesses PiG already has on your computer.
 
 - **Update:** `git -C ~/.pig-roam/default/plugins/pigrance pull`, then **Apply changes** in the same way. Nothing restarts, and workers go on working.
-- **Remove:** delete that folder, then **Apply changes**. Your games stay.
+- **Remove:** delete that folder, the `pigrance-…` folders beside it and `~/.local/bin/pigrance-acp`, then **Apply changes**. Your games stay.
 
 ## Make a game
 
@@ -45,37 +45,64 @@ Coworkers see each other walk around, and do what you do: greenlight, play and c
 
 Every provider PiG knows works here, and so does any server that speaks the OpenAI, Anthropic, Google or Mistral API. The owner adds them under **Settings → Models**: sign in with an account, type an API key, or add another server such as Ollama. An account you sign in to there is PiG's own, so `pig` in a terminal has it too.
 
-- **Limit what coworkers use:** press your badge and pick a person, or **Everyone else**, under **Models they may use**. Allow whole providers or single models.
+- **Limit what coworkers use:** press your badge and pick a person, or **Everyone else**, under **Models and agents they may use**. Allow whole providers, single models or single agents.
 - **Let somebody pay with their own key:** add their key under **Settings → Models** as another server with their name, then allow them only that one. The owner has to enter the key, and it is stored on the owner's computer.
 - **One sign-in per provider:** two people cannot both sign in to Copilot or ChatGPT in one studio. Use API keys for that.
 - **These limits are for people you trust.** The studio enforces them, but PiG Roam's own chat page does not: a coworker can still write there to a worker that runs on another key. Workers can also read the keys PiG holds. For a hard limit, set a spending cap at the provider, or have each person run their own studio.
 
-## Who is who
+## Who can work here
 
-People wear a bowler hat. Every worker is the pig of the harness it runs on, so a glance tells you what is at a desk:
+The studio looks for workers each time a floor opens, and when you press **Look again** under **Settings → Harnesses**. Nothing is chosen in the code. Three kinds can sit at a desk:
 
-| Harness | Pig | Temperament |
-| --- | --- | --- |
-| Pigrance (plain `pig` with the studio's instructions) | green | courteous, loyal, dry |
-| PiG Core | pink with patches | warm and practical |
-| Codex | graphite, green visor | terse and exact |
-| Atelier | magenta, beret | strong taste, high standards |
-| Hermes | lilac, winged helmet | quick and talkative |
-| OpenCode | honey, blue cap | relaxed, loves to tinker |
-| DSH | blue, headset | calm, works through checklists |
-| Oh My PiG | copper, blue cap | confident, a trick for everything |
+| Kind             | Where they come from                                                                                                                                                         | Whose model                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| **PiG**          | Every PiG harness installed on the computer, and the studio's own worker: PiG with the studio's instructions                                                                 | The one you pick in the studio                                                                 |
+| **Other agents** | The vendors' own programs that are installed: Claude Code, Codex, Copilot, OpenCode, Oh My Pi, Pi, Hermes, Gemini, Goose, Cursor, Qwen, Kimi, Auggie, Cline and Mistral Vibe | Your account in that program. It uses the model you picked if it has it, and its own otherwise |
+| **Piglets**      | Files in `.pig/piglets` of a project PiG trusts, `~/.pig/piglets`, `/etc/pig/piglets` and any folder you add                                                                 | The one you pick in the studio                                                                 |
 
-The studio asks each PiG harness on the computer which tools it has, with your own PiG extensions loaded. Those without file tools, such as DSH, can talk but not join a game team. One that can't start is left out, and **Settings → Harnesses** says why. These are the PiG versions of those tools, not the vendors' own programs. A harness the studio has no look for gets a beanie. Pick harnesses in **New game**, **Hire worker** or a desk's **Character**. Suit and glasses tell two workers on one harness apart.
+Each is tried once. One that can't start or is not signed in stays out, and the settings say why. One without file tools can talk but not join a game team.
+
+**Add your own** under **Settings → Harnesses**, while the studio runs:
+
+- **A piglet:** give a file, `npm:name` or `git:address`, or add a whole folder of them.
+- **An agent:** give a name and the command that starts its [Agent Client Protocol](https://agentclientprotocol.com) server, such as `goose acp`.
+
+A piglet you add goes to `~/.pig/piglets`, as with `pig piglet add`. Folders and agents are kept in `~/.config/pigrance/harnesses.json`, which you can also edit:
+
+```json
+{
+  "piglets": ["~/my-piglets"],
+  "agents": [{ "id": "goose", "name": "Goose", "command": ["goose", "acp"], "env": {} }],
+  "looks": {
+    "pig-acp-goose": {
+      "coat": "Cream",
+      "style": "Antenna",
+      "nature": "wild and helpful"
+    }
+  }
+}
+```
+
+An entry with the id of one that comes with the studio replaces it. Those are in [`harnesses.json`](harnesses.json).
+
+Good to know about other agents:
+
+- **They act without asking**, as PiG does here. What their own settings forbid stays forbidden.
+- **Coworkers can't use them until you allow it**, under **Models and agents they may use**.
+- **Claude Code, Codex and Pi** need a small adapter, which the studio fetches from npm at a pinned version the first time.
+- They keep one session per desk, so they remember the conversation. A stop ends the work at once.
+
+People wear a bowler hat. Every worker is a pig in the color of its harness: other agents have an orange antenna, piglets a beanie, and PiG harnesses a hat of their own. Suit and glasses tell two workers on one harness apart.
 
 ## Keys
 
-| Key | Does |
-| --- | --- |
-| **WASD**, mouse | Walk and look. **Q/F** turn, **Shift** runs, **Esc** frees the mouse |
-| **E** | Open a desk: chat, tools, approvals, review |
-| **N**, **O** | New game, this game's production |
-| **H**, **M** | Hire a worker, call a meeting |
-| **R**, **P** | Rooms, projects and playtests |
+| Key                 | Does                                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **WASD**, mouse     | Walk and look. **Q/F** turn, **Shift** runs, **Esc** frees the mouse                                             |
+| **E**               | Open a desk: chat, tools, approvals, review                                                                      |
+| **N**, **O**        | New game, this game's production                                                                                 |
+| **H**, **M**        | Hire a worker, call a meeting                                                                                    |
+| **R**, **P**        | Rooms, projects and playtests                                                                                    |
 | **B**, **G**, **1** | Foam bat, dart gun, fists. Click to hit; fists need you close. A hit stops a worker's run and makes them explain |
 
 ## The game kit
@@ -91,7 +118,11 @@ The kit gives workers Phaser 4, three.js, Rapier physics and effects such as blo
   { "until": "game.state === 'playing'" },
   { "hold": ["ArrowRight"], "ms": 400 },
   { "expect": "game.score > 0" },
-  { "pilot": "game.player.x < game.target.x ? ['ArrowRight'] : ['ArrowLeft']", "until": "game.state === 'won'", "ms": 30000 }
+  {
+    "pilot": "game.player.x < game.target.x ? ['ArrowRight'] : ['ArrowLeft']",
+    "until": "game.state === 'won'",
+    "ms": 30000
+  }
 ]
 ```
 
@@ -99,15 +130,16 @@ An `always` rule must hold through the whole test and the random keys after it. 
 
 ## Folders
 
-| Path | Holds |
-| --- | --- |
-| `web.ts`, `src/` | The 3D studio |
-| `harness.json` | The studio's own worker: PiG with the studio's instructions |
-| `commands/` | Setup, playtests, sign-in, sharing and the game kit's packages |
-| `kit/` | The game kit's guide and effects |
-| `assets/` | three.js and licenses |
+| Path             | Holds                                                                          |
+| ---------------- | ------------------------------------------------------------------------------ |
+| `web.ts`, `src/` | The 3D studio                                                                  |
+| `harness.json`   | The studio's own worker: PiG with the studio's instructions                    |
+| `harnesses.json` | The agents the studio knows by name, and the looks                             |
+| `commands/`      | Setup, playtests, sign-in, sharing, the ACP bridge and the game kit's packages |
+| `kit/`           | The game kit's guide and effects                                               |
+| `assets/`        | three.js and licenses                                                          |
 
-In the project folder, `games/` holds the games and `.lumon/` the rooms, productions, reports and recordings, which Git ignores. What belongs to the computer is in `~/.local/state/pigrance/`.
+In the project folder, `games/` holds the games and `.lumon/` the rooms, productions, reports and recordings, which Git ignores. What belongs to the computer is in `~/.local/state/pigrance/`. PiG Roam takes one harness from each plugin folder, so the studio makes a small `pigrance-…` folder beside its own for every piglet and other agent that works, and removes it again.
 
 The plugin's folder is this repository, so work on it there and press **Apply changes** to see a change.
 

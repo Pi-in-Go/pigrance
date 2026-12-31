@@ -4,7 +4,11 @@ import {
   cast,
   casting,
   castPicker,
+  crew as members,
   dress,
+  harnessName,
+  harnessSelect,
+  ownAccount,
   parseOutfit,
   plain,
   preferred,
@@ -19,6 +23,7 @@ import { Settings } from "./settings";
 import { director, freshNames, personOf } from "./people";
 import {
   assign as assignWork,
+  harnessOf,
   jobs,
   Producer,
   production,
@@ -31,7 +36,17 @@ import {
 import { quote, run, store, uid } from "./store";
 import { portrait, type Look } from "./characters";
 import { Party, type Args } from "./party";
-import { describe, EVERYONE, matches, mayUse, ownRule, providerOf, setRule } from "./access";
+import {
+  agentRule,
+  AGENTS,
+  describe,
+  EVERYONE,
+  matches,
+  mayUse,
+  ownRule,
+  providerOf,
+  setRule,
+} from "./access";
 import { createScene, type Portal, type StudioScene, type Target } from "./scene";
 import type { Desk } from "./workstation";
 import { BANK, Seating, type Wing } from "./floor-plan";
@@ -151,7 +166,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       ...state,
       cwd: party.folder,
       models,
-      harnesses: board?.harnesses ?? [],
+      harnesses: (board?.harnesses ?? []).filter(
+        (h) => !ownAccount(h.id) || mayUse(party.id, agentRule(h.id)),
+      ),
       activeModel: (models.find((m) => m.id === board?.activeModel) ?? models[0])?.id ?? "",
       activeHarness: board?.activeHarness ?? "",
     };
@@ -446,7 +463,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (!list.childElementCount) list.append(el("small", "", "Only you."));
     modal.append(list);
     if (!party.owner) return;
-    modal.append(el("span", "b2-code", "Models they may use"));
+    modal.append(el("span", "b2-code", "Models and agents they may use"));
     const rules = el("div", "b2-rooms-list");
     for (const { id, name } of [...party.coworkers, { id: EVERYONE, name: "Everyone else" }]) {
       const own = ownRule(id);
@@ -482,7 +499,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     else await settings.open("sharing");
   }
   function limits(person: string, name: string, then: () => unknown = directors) {
-    dialog(name, "Directors   /   Models they may use");
+    dialog(name, "Directors   /   Models and agents they may use");
     const { models } = view();
     const rule = ownRule(person) ?? ownRule(EVERYONE);
     modal.append(
@@ -494,14 +511,18 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     );
     const groups: { provider: string; all: HTMLInputElement; each: Map<string, HTMLInputElement> }[] = [];
     const list = el("div", "b2-models");
-    for (const [provider, offered] of Map.groupBy(models, (m) => providerOf(m.id))) {
+    const agents = members()
+      .filter((m) => m.kind === "agent" && m.runs)
+      .map((m) => ({ id: agentRule(m.id), name: `${harnessName(m.id)}, on your account there` }));
+    for (const [provider, offered] of Map.groupBy([...models, ...agents], (m) => providerOf(m.id))) {
       const box = el("details"),
         head = el("summary"),
         all = el("input");
       all.type = "checkbox";
-      all.ariaLabel = `All of ${provider}`;
+      const label = provider === AGENTS ? "Other agents" : provider;
+      all.ariaLabel = `All of ${label}`;
       all.checked = Boolean(rule?.includes(provider + "/*"));
-      head.append(all, el("span", "", provider), el("small", "", `${offered.length}`));
+      head.append(all, el("span", "", label), el("small", "", `${offered.length}`));
       box.append(head);
       const each = new Map<string, HTMLInputElement>();
       for (const m of offered) {
@@ -531,7 +552,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const row = el("div", "b2-row");
     row.append(
       person === EVERYONE
-        ? button("Allow all models", () => save(groups.map(({ provider }) => provider + "/*")))
+        ? button("Allow all models", () =>
+            save(groups.filter((g) => g.provider !== AGENTS).map((g) => g.provider + "/*")),
+          )
         : button("Same as everyone else", () => save(undefined)),
       button(
         "Save",
@@ -759,22 +782,16 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   function arrange(state: ShellState) {
     const workers = buildDesks(state);
     // A configured harness can be previewed before it has any conversations. It is not a run.
-    const priority: Record<string, number> = {
-      "pig-lumon": 0,
-      "pig-hermes": 1,
-      "pig-codex": 2,
-      "pig-opencode": 3,
-    };
     const available = workers.length
       ? []
       : state.harnesses
           .filter((h) => h.available !== false)
-          .sort((a, b) => (priority[a.id] ?? 4) - (priority[b.id] ?? 4));
+          .sort((a, b) => Number(b.id === "pig-lumon") - Number(a.id === "pig-lumon"));
     return seating.layout(state.cwd, directory.entries, workers, (index, main) => {
       const harness = main && index < BANK ? available.shift()?.id : undefined;
       return {
         id: "seat:" + index,
-        name: harness || "Open desk",
+        name: harness ? harnessName(harness) : "Open desk",
         role: harness ? "Harness · available" : "Unassigned",
         harness: harness || "",
         look: dress(harness || preferred(state), plain),
@@ -900,7 +917,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       for (const [index, d] of visible.entries()) {
         if (d.status === "Vacant") continue;
         const b = button("", () => (d.status === "Available" ? hire(d.harness) : inspect(d.id)), "b2-person");
-        b.title = `${d.name} · ${d.role} · ${d.harness}`;
+        b.title = `${d.name} · ${d.role} · ${harnessName(d.harness)}`;
         b.ariaPressed = String(inspected === d.id);
         const info = el("span");
         info.append(
@@ -1231,6 +1248,17 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         throw new Error(`${id || "This model"} is not one of your models here. Ask the studio's owner.`);
       return id;
     };
+    const allowed = (harness: string) => {
+      if (person && ownAccount(harness) && !mayUse(person, agentRule(harness)))
+        throw new Error(`${harnessName(harness)} is not one of your agents here. Ask the studio's owner.`);
+      return harness;
+    };
+    // Whoever sends a game back to work uses the model and the agents it runs on.
+    const permitGame = (id: string) => {
+      const p = production(id);
+      permit(p?.model ?? "");
+      for (const w of p?.crew ?? []) allowed(harnessOf(w));
+    };
     const words = (key: string, max: number) => {
       const value = args[key];
       if (typeof value !== "string" || !value.trim() || value.length > max)
@@ -1253,8 +1281,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     };
     const installed = (id: unknown) => {
       if (typeof id !== "string" || !view().harnesses.some((h) => h.id === id && h.available !== false))
-        throw new Error(`${String(id).slice(0, 80)} can't work here.`);
-      return id;
+        throw new Error(`${harnessName(String(id).slice(0, 80))} can't work here.`);
+      return allowed(id);
     };
     const worker = (id: unknown) => {
       const conv = view().durableConversations.find(
@@ -1282,11 +1310,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           model: model(),
           names,
           harnesses: harnesses.map((h) => {
-            if (talksOnly(installed(h))) throw new Error(`${h} can only talk. Pick another harness.`);
+            if (talksOnly(installed(h)))
+              throw new Error(`${harnessName(String(h))} can only talk. Pick another harness.`);
             return installed(h);
           }),
           looks: spare.map((look, i) => parseOutfit(looks[i]) ?? look),
         };
+        // The next game starts from the owner's last choice of team.
+        if (mine) store.set("team", plan.harnesses);
         const made = await produce(plan, who);
         tell(`greenlit ${plan.title}`);
         return made;
@@ -1329,14 +1360,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       }
       case "resume": {
         const { id, title } = game();
-        permit(production(id)?.model ?? "");
+        permitGame(id);
         await producer.resume(id);
         tell(`resumed ${title}`);
         return;
       }
       case "change": {
         const { id, title } = game();
-        permit(production(id)?.model ?? "");
+        permitGame(id);
         await producer.change(id, words("text", 6000), who);
         tell(`asked for a change to ${title}`);
         return;
@@ -1402,9 +1433,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     let names = freshNames(team.length, takenNames());
     const looks = randomOutfits(team.length);
     const ready = state.harnesses.filter((h) => h.available !== false && !talksOnly(h.id));
-    // A mixed team by default. A harness that isn't installed is replaced by the studio's own.
-    const usual = ["pig-codex", "pig-atelier", "pig-hermes", "pig-opencode", "pig-lumon"];
-    const harnesses = usual.map((id) => (ready.some((h) => h.id === id) ? id : "pig-lumon"));
+    // The team of the last game, or else a mix of the PiG harnesses. Others' accounts are only used when picked.
+    const last = store.get("team");
+    const pigs = ready.filter((h) => (members().find((m) => m.id === h.id)?.kind ?? "pig") === "pig");
+    const harnesses = team.map((_, i) => {
+      const before: unknown = Array.isArray(last) ? last[i] : undefined;
+      return ready.find((h) => h.id === before)?.id ?? pigs[i % pigs.length]?.id ?? "pig-lumon";
+    });
     const people = el("div", "b2-people");
     const show = () => {
       people.replaceChildren();
@@ -1412,14 +1447,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         const card = el("div", "b2-person b2-hire"),
           info = el("span"),
           photo = el("span", "b2-photo");
-        const runs = el("select");
+        const runs = harnessSelect(ready, harnesses[i]);
         runs.ariaLabel = `${names[i]}'s harness`;
-        for (const h of ready) runs.add(new Option(h.name || h.id, h.id));
-        runs.value = harnesses[i];
         const dressed = () => photo.replaceChildren(portrait(dress(harnesses[i], looks[i]), 96));
         runs.onchange = () => {
           harnesses[i] = runs.value;
           dressed();
+          accounts();
         };
         dressed();
         info.append(el("strong", "", names[i]), el("small", "", jobs[job]), runs);
@@ -1433,13 +1467,22 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         }),
       );
     };
+    const paid = el("p");
+    const accounts = () => {
+      const own = [...new Set(harnesses.filter(ownAccount).map(harnessName))];
+      paid.textContent = own.length
+        ? `${own.join(", ")} ${own.length === 1 ? "works" : "work"} on ${party.owner ? "your" : "the owner's"} account there, and with ${own.length === 1 ? "its" : "their"} own model unless it has the one picked here.`
+        : "";
+    };
     show();
+    accounts();
     const fields = el("div", "b2-fields");
     fields.append(field("Working title", title), field("Model", model));
     modal.append(
       field("The pitch", pitch),
       fields,
       people,
+      paid,
       el(
         "p",
         "",
@@ -1598,7 +1641,11 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       return { done: Promise.resolve() };
     }
     if (!state.harnesses.some((h) => h.id === desk.harness && h.available !== false))
-      throw new Error(`${desk.harness} can't work here. Change it in Character, or see Settings, Harnesses.`);
+      throw new Error(
+        party.owner || !ownAccount(desk.harness)
+          ? `${harnessName(desk.harness)} can't work here. Change it in Character, or see Settings, Harnesses.`
+          : `${harnessName(desk.harness)} is not one of your agents here. Ask the studio's owner.`,
+      );
     const plan = directory.current();
     const assignment = `[Studio: ${plan?.name || projectName(state.cwd)} · Desk: ${desk.name} · Role: ${desk.role} · Director: ${party.name}]${temper(desk.harness)}`;
     if (!party.owner) {
@@ -1821,7 +1868,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const body = drawer.querySelector<HTMLElement>(".b2-history")!;
     const scroll = body.scrollTop,
       follow = fresh || scroll + body.clientHeight >= body.scrollHeight - 25;
-    drawer.querySelector(".b2-meta")!.textContent = [desk.status, desk.harness, desk.tokens]
+    drawer.querySelector(".b2-meta")!.textContent = [desk.status, harnessName(desk.harness), desk.tokens]
       .filter(Boolean)
       .join("   /   ");
     body.replaceChildren();

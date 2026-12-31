@@ -1,0 +1,131 @@
+{
+  "looks": {
+    "pig-lumon": {
+      "coat": "Jade",
+      "style": "Classic",
+      "nature": "courteous, loyal and dry, a model employee"
+    },
+    "pig": { "coat": "Rose", "style": "Patches", "nature": "warm, plain-spoken and practical" },
+    "pig-codex": {
+      "coat": "Graphite",
+      "style": "Visor",
+      "nature": "terse and exact, shows results before words"
+    },
+    "pig-atelier": {
+      "coat": "Magenta",
+      "style": "Beret",
+      "nature": "an artist with strong taste and high standards"
+    },
+    "pig-hermes": {
+      "coat": "Lilac",
+      "style": "Wings",
+      "nature": "quick, upbeat and talkative, a born messenger"
+    },
+    "pig-opencode": { "coat": "Honey", "style": "Cap", "nature": "relaxed and curious, loves to tinker" },
+    "pig-dsh": {
+      "coat": "Azure",
+      "style": "Headset",
+      "nature": "methodical and calm, works through checklists"
+    },
+    "oh-my-pig": {
+      "coat": "Copper",
+      "style": "Cap",
+      "nature": "a confident power user with a trick for everything"
+    },
+    "oh-my-hermes-pig": {
+      "coat": "Copper",
+      "style": "Wings",
+      "nature": "restless and organized, always has a plan"
+    },
+    "pig-freehand": { "coat": "Cream", "style": "Beret", "nature": "improvises and thinks out loud" },
+    "pig-slate": { "coat": "Graphite", "style": "Beanie", "nature": "quiet and fast, uses few words" },
+    "pig-lens": { "coat": "Azure", "style": "Visor", "nature": "a nosy inspector who trusts only evidence" },
+    "pig-codewhale": { "coat": "Azure", "style": "Cap", "nature": "patient and thorough, keeps receipts" },
+    "pig-atelier-batteries": {
+      "coat": "Magenta",
+      "style": "Headset",
+      "nature": "an artist who brought every tool"
+    },
+    "pig-community-packs": {
+      "coat": "Cream",
+      "style": "Patches",
+      "nature": "friendly, borrows good ideas from everyone"
+    },
+    "pig-tern": { "coat": "Lilac", "style": "Cap", "nature": "tidy and practical, at home in a terminal" }
+  },
+  "agents": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "needs": "claude",
+      "command": ["claude-agent-acp"],
+      "adapter": "@agentclientprotocol/claude-agent-acp@0.120.1",
+      "paths": { "CLAUDE_CODE_EXECUTABLE": "claude" },
+      "signIn": "claude",
+      "look": { "coat": "Copper", "nature": "thoughtful and careful, explains the why" }
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI",
+      "needs": "codex",
+      "command": ["codex-acp"],
+      "adapter": "@agentclientprotocol/codex-acp@2.18.0",
+      "paths": { "CODEX_PATH": "codex" },
+      "models": ["openai-codex/", "openai/"],
+      "signIn": "codex login",
+      "look": { "coat": "Graphite", "nature": "brisk and exact, lets the diff talk" }
+    },
+    {
+      "id": "copilot",
+      "name": "Copilot CLI",
+      "command": ["copilot", "--acp"],
+      "models": ["github-copilot/"],
+      "signIn": "copilot login",
+      "look": { "coat": "Azure", "nature": "helpful and quick, a good second seat" }
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode CLI",
+      "command": ["opencode", "acp"],
+      "signIn": "opencode auth login",
+      "look": { "coat": "Honey", "nature": "open-minded and handy" }
+    },
+    {
+      "id": "omp",
+      "name": "Oh My Pi",
+      "command": ["omp", "acp"],
+      "signIn": "omp",
+      "look": { "coat": "Magenta", "nature": "well equipped and sure of itself" }
+    },
+    {
+      "id": "pi",
+      "name": "Pi",
+      "needs": "pi",
+      "command": ["pi-acp"],
+      "adapter": "pi-acp@0.0.36",
+      "paths": { "PI_ACP_PI_COMMAND": "pi" },
+      "signIn": "pi",
+      "look": { "coat": "Rose", "nature": "minimal and to the point" }
+    },
+    {
+      "id": "hermes",
+      "name": "Hermes Agent",
+      "command": ["hermes", "acp"],
+      "signIn": "hermes",
+      "look": { "coat": "Lilac", "nature": "eager and well connected" }
+    },
+    { "id": "gemini", "name": "Gemini CLI", "command": ["gemini", "--acp"], "signIn": "gemini" },
+    { "id": "goose", "name": "Goose", "command": ["goose", "acp"], "signIn": "goose configure" },
+    {
+      "id": "cursor",
+      "name": "Cursor CLI",
+      "command": ["cursor-agent", "acp"],
+      "signIn": "cursor-agent login"
+    },
+    { "id": "qwen", "name": "Qwen Code", "command": ["qwen", "--acp"], "signIn": "qwen" },
+    { "id": "kimi", "name": "Kimi CLI", "command": ["kimi", "acp"], "signIn": "kimi" },
+    { "id": "auggie", "name": "Auggie CLI", "command": ["auggie", "--acp"], "signIn": "auggie login" },
+    { "id": "cline", "name": "Cline", "command": ["cline", "--acp"], "signIn": "cline auth" },
+    { "id": "vibe", "name": "Mistral Vibe", "command": ["vibe-acp"], "signIn": "vibe" }
+  ]
+}

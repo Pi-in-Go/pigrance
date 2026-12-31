@@ -18,7 +18,7 @@ export const coats = {
   Magenta: ["#d9559b", "#ff9fcb", "#ea78b3", "#9c2f6c"],
   Graphite: ["#565964", "#a79989", "#9798a0", "#887877"],
 } as const;
-// What a pig wears on its head, and the color of it. The bowler is for people.
+// What a pig wears on its head, and the color of it. The bowler is for people, the antenna for other vendors' agents.
 const trims = {
   Classic: "#d7ae65",
   Patches: "#d7ae65",
@@ -28,9 +28,14 @@ const trims = {
   Cap: "#3b5cf6",
   Wings: "#e3b64f",
   Beret: "#33233f",
+  Antenna: "#ff7a45",
   Bowler: "#2c2523",
 } as const;
 export type Style = keyof typeof trims;
+export const isCoat = (value: unknown): value is Coat =>
+  typeof value === "string" && Object.hasOwn(coats, value);
+export const isStyle = (value: unknown): value is Style =>
+  typeof value === "string" && Object.hasOwn(trims, value);
 export type Coat = keyof typeof coats;
 export interface Look {
   coat: Coat;
@@ -233,6 +238,10 @@ function styledHead(look: Look) {
       fill(-2, 9, 10, 10, 0, 7, TRIM);
       fill(-1, 7, 11, 11, 1, 6, TRIM);
       fill(3, 3, 12, 12, 3, 4, TRIM);
+    } else if (style === "Antenna") {
+      fill(4, 7, 9, 9, 3, 5, INK);
+      fill(5, 6, 10, 11, 4, 4, INK);
+      fill(4, 7, 12, 13, 3, 5, TRIM);
     } else if (style === "Bowler") {
       fill(-1, 12, 9, 9, 0, 8, TRIM);
       fill(2, 9, 10, 10, 1, 7, GOLD);
@@ -244,7 +253,7 @@ function styledHead(look: Look) {
   const spec: VoxelHeadSpec = {
     ...PIG_HEAD,
     palette,
-    glow: style === "Visor" ? [TRIM - 1] : [],
+    glow: style === "Visor" || style === "Antenna" ? [TRIM - 1] : [],
     size: [width, height, d],
     center: [PIG_HEAD.center[0] + 2, PIG_HEAD.center[1], PIG_HEAD.center[2]],
   };

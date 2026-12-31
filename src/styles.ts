@@ -53,7 +53,7 @@ export const LUMON_CSS = `
 .b2-directory:empty,.b2-toast:empty,.b2-target:empty {display:none}
 .b2 button.b2-person {gap:10px;justify-content:flex-start;padding:5px 10px 5px 5px;text-align:left;min-width:0}
 .b2-directory button.b2-person {flex-shrink:0;max-width:142px}
-.b2-person>span:last-child {min-width:0;display:grid;gap:2px;line-height:1.15}
+.b2-person>span:not(.b2-photo) {min-width:0;display:grid;gap:2px;line-height:1.15}
 .b2-person strong,.b2-person small {text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .b2 small {font-size:11px;font-weight:450;color:var(--muted);white-space:nowrap}
 .b2-person[data-status=Approval],.b2-person[data-status=Blocked],.b2-warning {background:#f6e8c8}
@@ -121,7 +121,12 @@ export const LUMON_CSS = `
 .b2-list .b2-row{justify-content:space-between;flex-wrap:nowrap;min-height:40px;border-bottom:1px solid var(--line)}
 .b2-list .b2-row>span{display:grid;min-width:0}
 .b2-settings .b2-tabs button:last-child{margin-left:0}
-.b2-settings .b2-person{display:flex;align-items:center;gap:10px}
+.b2-settings .b2-person{display:flex;align-items:center;gap:10px;min-width:0}
+.b2-settings .b2-person button{margin-left:auto;flex:none}
+.b2-settings .b2-people{max-height:none}
+.b2 .b2-list small,.b2 .cast-picker>small{overflow-wrap:anywhere;white-space:normal}
+.b2-list summary{cursor:pointer;padding:6px 0}
+.b2-row>label{flex:1;min-width:0}
 .b2-settings a,.b2-said a{color:var(--teal);overflow-wrap:anywhere}
 .b2-said{min-height:60px;user-select:text}
 .b2-modal>.b2-tabs button:last-child{margin-left:0}

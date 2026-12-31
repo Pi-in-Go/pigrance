@@ -1,58 +1,64 @@
 import type { ShellState } from "@pig-roam/app/v1/web";
-import { coats, portrait, type Coat, type Look, type Style } from "./characters";
+import { coats, isCoat, isStyle, portrait, type Coat, type Look, type Style } from "./characters";
 import { store } from "./store";
 
 // Every harness is one kind of pig, so a glance at a desk says what runs there. The nature goes into
-// the worker's messages. A harness not named here gets a look of its own from its name.
+// the worker's messages.
 interface Breed {
   coat: Coat;
   style: Style;
   nature: string;
 }
-const breeds: Record<string, Breed> = {
-  "pig-lumon": { coat: "Jade", style: "Classic", nature: "courteous, loyal and dry, a model employee" },
-  pig: { coat: "Rose", style: "Patches", nature: "warm, plain-spoken and practical" },
-  "pig-codex": { coat: "Graphite", style: "Visor", nature: "terse and exact, shows results before words" },
-  "pig-atelier": {
-    coat: "Magenta",
-    style: "Beret",
-    nature: "an artist with strong taste and high standards",
-  },
-  "pig-hermes": { coat: "Lilac", style: "Wings", nature: "quick, upbeat and talkative, a born messenger" },
-  "pig-opencode": { coat: "Honey", style: "Cap", nature: "relaxed and curious, loves to tinker" },
-  "pig-dsh": { coat: "Azure", style: "Headset", nature: "methodical and calm, works through checklists" },
-  "oh-my-pig": { coat: "Copper", style: "Cap", nature: "a confident power user with a trick for everything" },
-  "oh-my-hermes-pig": { coat: "Copper", style: "Wings", nature: "restless and organized, always has a plan" },
-  "pig-freehand": { coat: "Cream", style: "Beret", nature: "improvises and thinks out loud" },
-  "pig-slate": { coat: "Graphite", style: "Beanie", nature: "quiet and fast, uses few words" },
-  "pig-lens": { coat: "Azure", style: "Visor", nature: "a nosy inspector who trusts only evidence" },
-  "pig-codewhale": { coat: "Azure", style: "Cap", nature: "patient and thorough, keeps receipts" },
-  "pig-atelier-batteries": { coat: "Magenta", style: "Headset", nature: "an artist who brought every tool" },
-  "pig-community-packs": {
-    coat: "Cream",
-    style: "Patches",
-    nature: "friendly, borrows good ideas from everyone",
-  },
-  "pig-tern": { coat: "Lilac", style: "Cap", nature: "tidy and practical, at home in a terminal" },
-};
-// The owner's window asks each harness what it can do (studio-harnesses) and keeps the ones that fall short.
-const listed = (key: string, harness: string) => {
-  const ids = store.get(key);
-  return Array.isArray(ids) && ids.includes(harness);
-};
-// Has no file or shell tools, so it can talk but not build.
-export const talksOnly = (harness: string) => listed("talkers", harness);
-// Did not answer a message the way PiG Roam sends one.
-export const unfit = (harness: string) => listed("unfit", harness);
+// Who can work here, as the owner's window last found them (studio-harnesses). A coworker's window gets the same list.
+export interface Member {
+  id: string;
+  // PiG Roam names the PiG harnesses itself.
+  name?: string;
+  // A PiG harness, a piglet, or another vendor's agent that runs on an account of its own.
+  kind: "pig" | "piglet" | "agent";
+  // Added by hand, so it can be removed again.
+  added?: boolean;
+  // Answers the way PiG Roam asks, and has file and shell tools.
+  runs: boolean;
+  builds: boolean;
+  why?: string;
+  model?: string;
+  look?: Partial<Breed>;
+}
+export function crew(): Member[] {
+  const list = store.get("crew");
+  // Only the owner's window writes it, from the command's own answer.
+  return Array.isArray(list) ? list : [];
+}
+const member = (harness: string) => crew().find((m) => m.id === harness);
+export const talksOnly = (harness: string) => member(harness)?.builds === false;
+export const unfit = (harness: string) => member(harness)?.runs === false;
+export const ownAccount = (harness: string) => member(harness)?.kind === "agent";
+export const harnessName = (harness: string) => member(harness)?.name ?? harness;
 export function breed(harness: string): Breed {
-  if (Object.hasOwn(breeds, harness)) return breeds[harness];
+  const known = member(harness),
+    look = known?.look;
   let hash = 2166136261;
   for (const ch of harness) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
   const colors = Object.keys(coats).filter(isCoat);
-  return { coat: colors[(hash >>> 4) % colors.length], style: "Beanie", nature: "" };
+  return {
+    coat: isCoat(look?.coat) ? look.coat : colors[(hash >>> 4) % colors.length],
+    style: isStyle(look?.style) ? look.style : known?.kind === "agent" ? "Antenna" : "Beanie",
+    nature: typeof look?.nature === "string" ? look.nature : "",
+  };
 }
-function isCoat(value: unknown): value is Coat {
-  return typeof value === "string" && Object.hasOwn(coats, value);
+const kinds = { pig: "PiG", piglet: "Piglets", agent: "Other agents, on their own accounts" };
+// Grouped, so it is plain which ones do not use the model picked beside them.
+export function harnessSelect(offered: ShellState["harnesses"], value: string) {
+  const select = document.createElement("select");
+  for (const [kind, some] of Map.groupBy(offered, (h) => member(h.id)?.kind ?? "pig")) {
+    const group = document.createElement("optgroup");
+    group.label = kinds[kind];
+    for (const h of some) group.append(new Option(h.name || h.id, h.id));
+    select.append(group);
+  }
+  select.value = value;
+  return select;
 }
 
 const palette = {
@@ -166,7 +172,7 @@ export function castPicker(id: string | null, state: ShellState, initial?: strin
   const known = state.harnesses.map((h) => ({ id: h.id, name: h.name || h.id, on: h.available !== false }));
   if (!known.some((h) => h.id === harness)) known.push({ id: harness, name: harness, on: false });
   const cards = known.map((h) => {
-    const btn = choice(h.id, () => (harness = h.id));
+    const btn = choice(harnessName(h.id), () => (harness = h.id));
     btn.disabled = !h.on;
     btn.append(make("span", "", h.on ? h.name : `${h.name} · not installed`));
     heads.append(btn);
@@ -198,8 +204,9 @@ export function castPicker(id: string | null, state: ShellState, initial?: strin
     glasses.checked = outfit.glasses;
     const { nature: about } = breed(harness);
     nature.textContent =
-      harness +
+      harnessName(harness) +
       (about ? `  ·  ${about}` : "") +
+      (ownAccount(harness) ? "  ·  works on its own account, with its own model" : "") +
       (talksOnly(harness) ? "  ·  can only talk: it has no file or shell tools here" : "");
     for (const { btn, id } of cards) {
       btn.querySelector("canvas")?.remove();

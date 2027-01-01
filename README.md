@@ -180,4 +180,6 @@ In the studio folder, `games/` holds the games and `.lumon/` the rooms, producti
 
 The plugin's folder is this repository, so work on it there and press **Apply changes** to see a change.
 
-The pig heads come from PiG's Legacy game (MIT) and three.js is MIT; see `assets/`.
+## License
+
+MIT, see [`LICENSE`](LICENSE). The pig heads come from PiG's Legacy game (MIT) and three.js is MIT. The voice models are downloaded separately and have terms of their own. Those licenses and terms are in `assets/`.

@@ -1,5 +1,6 @@
 import type { PiGRoamShell, ShellState } from "@pig-roam/app/v1/web";
 import {
+  assignment,
   breed,
   cast,
   casting,
@@ -20,19 +21,25 @@ import {
 } from "./casting";
 import { el, field } from "./dom";
 import { Settings } from "./settings";
-import { director, freshNames, personOf } from "./people";
+import { director, freshNames, personOf, reportFile } from "./people";
 import {
   assign as assignWork,
+  flow,
   harnessOf,
-  jobs,
+  lead,
+  modelOf,
   Producer,
   production,
   productions,
-  stages,
+  stageName,
   temper,
+  tester,
+  working,
   type Crew,
-  type Job,
+  type Role,
 } from "./production";
+import { closest, consult, MANAGER_HARNESS } from "./manager";
+import { isStop, MANAGER, NoMicrophone, Voice, voiceOf } from "./voice";
 import { quote, run, store, uid } from "./store";
 import { portrait, type Look } from "./characters";
 import { Party, type Args } from "./party";
@@ -51,47 +58,47 @@ import { createScene, type Portal, type StudioScene, type Target } from "./scene
 import type { Desk } from "./workstation";
 import { BANK, Seating, type Wing } from "./floor-plan";
 import type { Transfer } from "./campus";
-import { Directory, playable, valid as validRoom, type Room, type RoomKind } from "./rooms";
+import { Directory, playable, valid as validRoom, type Room } from "./rooms";
 import type { Gear } from "./hands";
-import { review, reportFile } from "./review";
-import { installDictation } from "./dictation";
 
-const meetings = {
-  Progress: "Summarize files changed, checks run and your next step. File a desk report.",
-  Blockers: "Describe concrete blockers or missing decisions, or confirm there are none.",
-  "Code review": "Audit your changes for defects, edge cases and regressions. Fix the defects you find.",
-  Challenge: "Stress-test your approach. What is most likely to break when the player starts the prototype?",
-  Praise: "Strong work! Acknowledge briefly and choose the highest-leverage polish improvement next.",
-};
 const icons = {
+  home: "M3 11 12 3l9 8v10H3zM9 21v-7h6v7",
   hire: "M9 12a4 4 0 1 0 0-8a4 4 0 0 0 0 8 M2 21v-2q0-4 7-4t7 4v2 M19 7v6m-3-3h6",
-  meeting: "M2 5h15v11H9l-5 4v-4H2z M20 9h2v10h-2v3l-4-3h-5 M6 9h7M6 12h4",
-  portal: "M4 21V4h16v17M9 21V7l8-2v16M12 14h.2",
+  games: "M3 5h7v6H3z M14 5h7v6h-7z M3 15h7v5H3z M14 15h7v5h-7z",
   hr: "M4 20l5-5m-6 3l3 3m2-5 2-5 7-8q2-2 4 0t0 4l-8 7-5 2Z",
   bat: "M4 20l5-5m-6 3l3 3m2-5 2-5 7-8q2-2 4 0t0 4l-8 7-5 2Z",
   dart: "M4 20l6-6m2-2l7-7m-6 1l5 5M6 18l-2 2m4-6l4 4",
   walk: "M12 2l3 3m-3-3L9 5m3-3v20l3-3m-3 3-3-3M2 12l3-3m-3 3 3 3m-3-3h20l-3-3m3 3-3 3",
   game: "M7 8h10a5 5 0 0 1 5 5v1a4 4 0 0 1-7 2.6H9A4 4 0 0 1 2 14v-1a5 5 0 0 1 5-5zM7 11v4m-2-2h4M16 12h.2M18 14h.2",
-  home: "M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6M9 12h6m-3-3v6",
+  mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z M19 11a7 7 0 0 1-14 0 M12 18v3 M8.5 21h7",
+  sound: "M4 9v6h4l5 4V5L8 9H4z M16.5 9a4 4 0 0 1 0 6 M19 6.5a8 8 0 0 1 0 11",
+  quiet: "M4 9v6h4l5 4V5L8 9H4z M17 9.5l5 5m0-5-5 5",
 };
+function icon(name: keyof typeof icons) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", icons[name]);
+  svg.append(path);
+  return svg;
+}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const listed = (names: string[]) => new Intl.ListFormat("en").format(names);
 function photo(look: Look) {
   const node = el("span", "b2-photo");
   node.append(portrait(look, 96));
   return node;
 }
 const avatar = (desk: Desk) => photo(desk.look);
-function projectName(path: string) {
-  return path.split("/").filter(Boolean).at(-1) || "Studio";
-}
 interface Report {
   summary: string;
   status: string;
   checkPassed?: boolean;
-  portalCommand?: string;
   updatedAt?: string;
   question?: string;
-  playtestUrl?: string;
   screenshotPath?: string;
+  recordingPath?: string;
 }
 function isReport(r: unknown): r is Report {
   return (
@@ -102,23 +109,35 @@ function isReport(r: unknown): r is Report {
     "status" in r &&
     typeof r.status === "string" &&
     (!("checkPassed" in r) || typeof r.checkPassed === "boolean") &&
-    (!("portalCommand" in r) || typeof r.portalCommand === "string") &&
-    (!("playtestUrl" in r) || typeof r.playtestUrl === "string") &&
+    (!("recordingPath" in r) || typeof r.recordingPath === "string") &&
     (!("screenshotPath" in r) || typeof r.screenshotPath === "string") &&
     (!("question" in r) || typeof r.question === "string") &&
     (!("updatedAt" in r) || typeof r.updatedAt === "string")
   );
 }
-function totals(state: ShellState) {
-  const t = state.sessionTokens;
-  if (!t) return "";
+// What was said in a chat, without what the studio adds to every message.
+function plainly(role: string, text: string) {
+  if (role !== "user") return text.trim();
+  if (/^(You were interrupted[^\n]*\n\n)?You are [^\n]*is the studio director\./.test(text)) return "";
+  if (text.startsWith("[Studio:")) text = text.slice(text.indexOf("\n") + 1);
+  return text.startsWith("HR intervention:") ? "Bonk." : text.replace(/\n\n\(Answer[^]*$/, "").trim();
+}
+// Files and commands, as somebody who does not read code would put them.
+function deeds(calls: { name: string }[]) {
+  let made = 0,
+    tried = 0,
+    read = 0;
+  for (const { name } of calls) {
+    if (/edit|write|patch/i.test(name)) made++;
+    else if (/bash|shell|exec|terminal/i.test(name)) tried++;
+    else read++;
+  }
+  const count = (n: number, one: string, many: string) => (n ? [n === 1 ? one : `${n} ${many}`] : []);
   return [
-    t.input != null ? `${t.input} in` : "",
-    t.output != null ? `${t.output} out` : "",
-    t.cacheRead ? `${t.cacheRead} cached` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    ...count(made, "changed something", "changes"),
+    ...count(tried, "tried something", "tries"),
+    ...count(read, "looked something up", "look-ups"),
+  ].join(", ");
 }
 
 export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShell) {
@@ -132,7 +151,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     notify: (message) => notify(message),
     perform,
     board() {
-      const { models, harnesses, activeModel, activeHarness } = view();
+      const { models, harnesses, activeHarness } = view();
       return {
         values: Object.fromEntries(store.entries()),
         reports: [...reports],
@@ -142,7 +161,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           name,
           available,
         })) as ShellState["harnesses"],
-        activeModel,
+        activeModel: teamModel(),
         activeHarness,
         running: [...running.keys()],
       };
@@ -159,7 +178,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   // An invited director sees the owner's models, harnesses and folder through the shared board.
   function view(): ShellState {
     const state = shell.getState();
-    if (party.owner) return { ...state, harnesses: state.harnesses.filter((h) => !unfit(h.id)) };
+    if (party.owner)
+      return { ...state, harnesses: state.harnesses.filter((h) => h.id !== MANAGER_HARNESS && !unfit(h.id)) };
     const { board } = party;
     const models = (board?.models ?? []).filter((m) => mayUse(party.id, m.id));
     return {
@@ -173,30 +193,36 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       activeHarness: board?.activeHarness ?? "",
     };
   }
-  let reviewSession: AbortController | undefined;
-  let speaking: SpeechSynthesisUtterance | undefined;
-  function hush() {
-    if (speaking) {
-      window.speechSynthesis.cancel();
-      speaking = undefined;
-    }
-  }
+  const voice = new Voice(
+    shell,
+    party.owner,
+    () => view().cwd,
+    () => showVoice(),
+  );
   const canvas = el("canvas", "b2-canvas");
   canvas.tabIndex = -1;
-  canvas.ariaLabel = "Walkable studio. Click to capture the mouse, use WASD to walk, E to interact.";
+  canvas.ariaLabel = "Walkable studio. WASD to walk, V to talk, E to look at a desk.";
   const header = el("div", "b2-location"),
     room = el("strong"),
     count = el("span");
-  const chooseRoom = button("", roomDirectory, "b2-rooms");
-  chooseRoom.ariaLabel = "Rooms";
+  const chooseRoom = button("", games, "b2-rooms");
+  chooseRoom.ariaLabel = "Games";
   chooseRoom.append(room, el("span", "", "▾"));
   const stage = button("", () => gamePanel(directory.active), "b2-stage");
-  const connect = button("Connect a model", () => settings.open("models"), "primary");
+  const connect = button("Connect an AI account", () => settings.open("models"), "primary");
   connect.hidden = true;
-  const tools = button("", () => settings.open("tools"));
+  const tools = button("", () => settings.open("setup"));
   tools.hidden = true;
   header.append(el("b", "b2-number", "B2"), chooseRoom, count, stage, connect, tools);
-  const producer = new Producer(shell, () => sync(), notify);
+  const producer = new Producer(
+    shell,
+    () => sync(),
+    (message, aloud) => {
+      notify(message);
+      if (aloud) announce(message);
+    },
+    () => !settings.problem(),
+  );
   const actions = el("nav", "b2-actions"),
     dock = el("nav", "b2-dock"),
     strip = el("div", "b2-directory");
@@ -216,6 +242,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     button,
     notify,
     invite,
+    thinksWith,
+    voice,
     limits: (then) => limits(EVERYONE, "Everyone else", then),
     changed: () => sync(),
   });
@@ -253,10 +281,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   let scene: StudioScene | undefined,
     gear: Gear = "hands",
     timer = 0,
-    inspected = "",
-    tab: "monitor" | "diff" = "monitor";
+    inspected = "";
   let desks: Desk[] = [],
-    projects: Portal[] = [],
     reports = new Map<string, Report>(),
     // Conversation id to run id. The shell's streaming and activeRunId describe the run this
     // page follows, which can belong to a worker other than the selected one.
@@ -270,11 +296,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     selection = 0,
     selecting = false;
   const drafts = new Map<string, string>();
-  installDictation(container, signal, notify);
   modal.addEventListener("close", () => {
     if (modal.open || signal.aborted) return;
-    reviewSession?.abort();
-    modal.classList.remove("b2-wide");
     delete modal.dataset.game;
     modal.replaceChildren();
     scene?.syncInput();
@@ -314,17 +337,180 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     };
     return btn;
   }
-  function control(icon: keyof typeof icons, label: string, key: string, click: () => unknown) {
+  // The one place to tell the studio anything: hold V and talk, or type.
+  const bar = el("div", "b2-bar"),
+    caption = el("div", "b2-caption"),
+    say = el("input"),
+    speaker = button("", () => voice.mute(voice.aloud), "b2-icon");
+  const mic = el("button", "b2-mic");
+  mic.type = "button";
+  // Not `button`, which is off while it works: a second press ends it.
+  mic.onclick = () => void talk(() => false).catch(error);
+  mic.append(icon("mic"), el("kbd", "", "V"));
+  say.maxLength = 4000;
+  say.ariaLabel = "Tell the studio";
+  say.onkeydown = (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      say.blur();
+      scene?.walk();
+      return;
+    }
+    if (e.key !== "Enter" || e.isComposing) return;
+    e.preventDefault();
+    const text = say.value.trim();
+    say.value = "";
+    say.blur();
+    if (text) void order(text).catch(error);
+  };
+  say.onfocus = () => scene?.syncInput();
+  say.onblur = () => scene?.syncInput();
+  const line = el("div", "b2-row");
+  line.append(mic, say, speaker);
+  caption.ariaLive = "polite";
+  bar.append(caption, line);
+  container.insertBefore(bar, reticle);
+  // Who the words are for. The floor manager passes on what is meant for others.
+  let looking = "";
+  const listener = () => desks.find((d) => d.id === (inspected || looking));
+  function showListener() {
+    const to = listener()?.name ?? production(directory.active)?.title;
+    say.placeholder = to ? `Tell ${to} what you want…` : "Tell the studio what you want…";
+  }
+  function showVoice() {
+    mic.dataset.state = voice.state;
+    mic.style.setProperty("--level", voice.level.toFixed(2));
+    mic.title =
+      voice.state === "listening" ? "Listening. Press again when you are done" : "Talk (hold V, or tap it)";
+    mic.ariaLabel = mic.title;
+    speaker.replaceChildren(icon(voice.aloud ? "sound" : "quiet"));
+    speaker.title = speaker.ariaLabel = voice.aloud ? "Stop speaking aloud" : "Speak aloud";
+    if (voice.state === "listening") show("", "Listening…");
+    const here = modal.querySelector(".b2-ask button span");
+    if (here)
+      here.textContent = {
+        idle: "Talk",
+        starting: "One moment…",
+        listening: "Listening…",
+        thinking: "Writing it down…",
+      }[voice.state];
+  }
+  let fading = 0;
+  function show(you: string, them: string, stay = true) {
+    clearTimeout(fading);
+    caption.replaceChildren();
+    if (you) caption.append(el("p", "b2-you-said", you));
+    if (them) caption.append(el("p", "", them));
+    caption.hidden = !you && !them;
+    if (!stay) fading = window.setTimeout(() => (caption.hidden = true), 6000 + them.length * 60);
+  }
+  caption.hidden = true;
+  showVoice();
+  // News from the floor manager.
+  function announce(message: string) {
+    show("", message, false);
+    voice.say(message, MANAGER);
+  }
+  function speak(id: string, text: string) {
+    const name = desks.find((d) => d.id === id)?.name ?? "";
+    const short = text
+      .replace(/[*_`#]+/g, "")
+      .trim()
+      .slice(0, 170);
+    voice.say(text, voiceOf(name), () => scene?.say(id, short));
+  }
+  let ordering = 0;
+  async function order(text: string) {
+    const turn = ++ordering;
+    const to = inspected || looking;
+    voice.hush();
+    show(text, "…");
+    const waiting = window.setTimeout(
+      () => turn === ordering && show(text, "The floor manager is on it…"),
+      1800,
+    );
+    try {
+      const answer = (await party.ask("direct", { text, room: directory.active, looking: to })) as Answer;
+      clearTimeout(waiting);
+      if (turn === ordering) show(text, answer.say, false);
+      voice.say(answer.say, MANAGER);
+      if (!party.owner) await shell.refreshDurableConversations();
+      if (answer.go === "main") await enterRoom();
+      else if (answer.go && answer.go !== directory.active) await arrive(answer.go);
+      if (answer.tools !== undefined) await settings.open("tools", answer.tools);
+      if (answer.show) await openGame(answer.show.target, answer.show.what);
+      if (answer.talk) await chat(answer.talk.worker, answer.talk.text);
+    } catch (e) {
+      clearTimeout(waiting);
+      const why = e instanceof Error ? e.message : String(e);
+      if (turn === ordering) show(text, why, false);
+      voice.say(why, MANAGER);
+    }
+  }
+  // Ask somebody at their desk, and hear what they say.
+  async function chat(id: string, text: string) {
+    await inspect(id);
+    const { done } = await dispatch(
+      id,
+      `${text}\n\n(Answer the director out loud: at most three short, plain sentences, no code and no file names.)`,
+    );
+    await done;
+    const reply = view().activeDurableId === id ? view().messages.at(-1) : undefined;
+    if (reply?.role === "assistant" && reply.content.trim()) speak(id, reply.content);
+  }
+  async function talk(held: () => boolean) {
+    if (voice.state === "listening") return voice.stop();
+    if (voice.state !== "idle") return;
+    const box = modal.open ? modal.querySelector("textarea") : null;
+    try {
+      const { ready } = await voice.status();
+      if (!ready) return voiceSetup();
+      const words = await voice.listen(held);
+      showVoice();
+      if (!words) {
+        if (modal.open) throw new Error("I did not hear anything.");
+        return show("", "I did not hear anything.", false);
+      }
+      if (!box?.isConnected) return await order(words);
+      show("", "");
+      box.value = [box.value.trim(), words].filter(Boolean).join(" ");
+      box.focus();
+    } catch (e) {
+      show("", "");
+      if (e instanceof NoMicrophone && e.window && party.owner) return microphoneElsewhere();
+      throw e;
+    }
+  }
+  function voiceSetup() {
+    if (!party.owner) throw new Error("Voice is not set up yet. Ask the studio's owner, or type.");
+    return settings.open("voice");
+  }
+  function microphoneElsewhere() {
+    dialog("Talk in Chrome", "B2   /   Voice");
+    modal.append(
+      el(
+        "p",
+        "",
+        "The PiG Roam app can't use the microphone. Chrome can. It opens signed in: press Pigrance at the top right there, then hold V and talk. Typing works here as before.",
+      ),
+      button(
+        "Open in Chrome",
+        async () => {
+          const { ownerLink } = await shell.apiFetch<{ ownerLink?: string }>("/api/signin?reveal=1");
+          if (!ownerLink) throw new Error("PiG Roam gave no link to sign in with.");
+          await openHere(ownerLink, "Google Chrome");
+          modal.close();
+        },
+        "primary",
+      ),
+    );
+  }
+
+  function control(sign: keyof typeof icons, label: string, key: string, click: () => unknown) {
     const btn = button(label, click);
     btn.title = label + (key ? `  (${key})` : "");
     btn.ariaLabel = label;
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS(svg.namespaceURI, "path");
-    path.setAttribute("d", icons[icon]);
-    svg.append(path);
-    btn.replaceChildren(svg, el("span", "", label));
+    btn.replaceChildren(icon(sign), el("span", "", label));
     if (key) btn.append(el("kbd", "", key));
     return btn;
   }
@@ -346,7 +532,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) modal.close();
   });
   function closeDesk() {
-    hush();
+    voice.hush();
     selection++;
     selecting = false;
     inspected = "";
@@ -362,60 +548,52 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     scene?.jump("spawn");
     void refresh();
   }
-  function roomDirectory() {
-    const state = view(),
-      active = directory.current();
-    dialog("Room directory", "B2    /    Workspace");
-    const list = el("div", "b2-rooms-list");
-    list.append(
-      button(
-        `Main office  ·  ${wings[0]?.count ?? 0} unassigned`,
-        () => enterRoom(),
-        active ? "" : "primary",
-      ),
-    );
-    for (const r of directory.entries) {
-      const b = button(
-        `${r.kind}  /  ${r.name}   ·   ${wings.find((w) => w.id === r.id)?.count ?? r.members.length}${production(r.id) ? `   ·   ${progress(r.id)}` : ""}`,
-        () => enterRoom(r),
-        active?.id === r.id ? "primary" : "",
-      );
-      list.append(b);
+  // Every game of the studio: the ones with a team, and the ones made before.
+  function games() {
+    dialog("Games", "B2   /   Everything the studio makes");
+    const list = el("div", "b2-games");
+    const card = (title: string, state: string, shot: ImageBitmap | undefined, ...actions: HTMLElement[]) => {
+      const box = el("section", "b2-game"),
+        row = el("div", "b2-row");
+      box.append(poster(shot, title), el("strong", "", title), el("small", "", state));
+      row.append(...actions);
+      box.append(row);
+      list.append(box);
+    };
+    for (const { id, game } of productions().reverse()) {
+      const walk = button("Walk in", () => enterRoom(directory.entries.find((r) => r.id === id)));
+      const play = button("Play", () => openGame({ id }, "game"), "primary");
+      card(game.title, progress(id), gameScreen(id).shot, ...(built(id) ? [play] : []), walk);
     }
-    modal.append(
-      el(
-        "p",
-        "",
-        "Walk along the corridor behind the desks to reach neighboring rooms, or jump here. New desk bays open as teams grow.",
-      ),
-      list,
-      button("Create room", () => editRoom(), "primary"),
-    );
-    if (active) modal.append(button("Edit room", () => editRoom(active)));
-    const search = el("input");
-    search.type = "search";
-    search.placeholder = "Find a worker by name or role";
-    search.ariaLabel = "Find worker";
-    const people = el("div", "b2-rooms-list");
-    function results() {
-      people.replaceChildren();
-      const query = search.value.trim().toLowerCase();
-      for (const wing of wings)
-        for (const [i, d] of wing.seats.entries()) {
-          if (d.id.startsWith("seat:") || !`${d.name} ${d.role} ${d.harness}`.toLowerCase().includes(query))
-            continue;
-          const b = button(`${d.name}   ·   ${wing.name} / ${i + 1}`, async () => {
-            if (wing.id !== (active?.id ?? "")) await enterRoom(wing.plan);
-            else modal.close();
-            await inspect(d.id);
-          });
-          people.append(b);
-        }
-      if (!people.childElementCount) people.append(el("small", "", "No matching workers"));
+    for (const { folder, title } of shelf()) {
+      const play = button("Play", () => openGame({ folder }, "game"), "primary");
+      const team = button("Give it a team", async () => {
+        modal.close();
+        await arrive(String(await party.ask("adopt", { folder })));
+      });
+      card(title, "Made before. No team yet", undefined, play, ...(party.mayAct ? [team] : []));
     }
-    search.oninput = results;
-    results();
-    modal.append(search, people);
+    if (!list.childElementCount) list.append(el("p", "", "No games yet. What should the first one be?"));
+    const row = el("div", "b2-row");
+    if (party.mayAct) row.append(button("New game", newGame, "primary"));
+    if (directory.active) row.append(button("Main office", () => enterRoom()));
+    modal.append(list, row);
+  }
+  function poster(shot: ImageBitmap | undefined, title: string) {
+    const c = el("canvas", "b2-poster");
+    c.width = 480;
+    c.height = 270;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#123b33";
+    g.fillRect(0, 0, 480, 270);
+    if (shot) g.drawImage(shot, 0, 0, 480, 270);
+    else {
+      g.fillStyle = "#d5e8cd";
+      g.font = "34px Georgia";
+      g.textAlign = "center";
+      g.fillText(title, 240, 146, 430);
+    }
+    return c;
   }
   const roomName = (id: string) => directory.entries.find((r) => r.id === id)?.name ?? "Main office";
   async function visit(page: string) {
@@ -463,7 +641,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (!list.childElementCount) list.append(el("small", "", "Only you."));
     modal.append(list);
     if (!party.owner) return;
-    modal.append(el("span", "b2-code", "Models and agents they may use"));
+    modal.append(el("span", "b2-code", "AI models and agents they may use"));
     const rules = el("div", "b2-rooms-list");
     for (const { id, name } of [...party.coworkers, { id: EVERYONE, name: "Everyone else" }]) {
       const own = ownRule(id);
@@ -506,7 +684,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       el(
         "p",
         "",
-        "To let somebody pay with their own key, add it under Settings, Models as another server with their name, then tick only that provider here. These limits hold in the studio. PiG Roam's own chat page does not know them, so they guide people you trust and do not stop somebody determined.",
+        "To let somebody pay with their own key, add it under Settings, AI accounts, as another server with their name, then tick only that provider here. These limits hold in the studio. PiG Roam's own chat page does not know them, so they guide people you trust and do not stop somebody determined.",
       ),
     );
     const groups: { provider: string; all: HTMLInputElement; each: Map<string, HTMLInputElement> }[] = [];
@@ -593,75 +771,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       el(
         "p",
         "",
-        "It lets one person in. To take somebody out again, use Share… on the project in PiG Roam.",
+        "It lets one person in. The first time, their browser says the connection is not private, because this computer made its own certificate. They press Advanced, then Proceed. To take somebody out again, use Share… on the project in PiG Roam.",
       ),
     );
-  }
-  function editRoom(existing?: Room, onCreated?: (plan: Room) => void) {
-    const state = view();
-    dialog(existing ? "Edit room" : "Create room", "Studio planning");
-    const name = el("input");
-    name.placeholder = "Room name";
-    name.maxLength = 48;
-    name.value = existing?.name ?? "";
-    const type = el("select");
-    for (const kind of ["Game", "Project", "Team"]) type.add(new Option(kind, kind));
-    type.value = existing?.kind ?? "Game";
-    const play = el("input");
-    play.value = existing?.play ?? "";
-    play.placeholder = "http://127.0.0.1:5173/";
-    const pair = el("div", "b2-fields");
-    pair.append(field("Room name", name), field("Type", type));
-    modal.append(pair, field("Optional local playtest URL", play));
-    const save = button(
-      existing ? "Save room" : onCreated ? "Create room and move" : "Generate room",
-      async () => {
-        const title = name.value.trim();
-        if (!title) {
-          name.focus();
-          return;
-        }
-        if (
-          directory.entries.some((r) => r.id !== existing?.id && r.name.toLowerCase() === title.toLowerCase())
-        )
-          throw new Error("Choose a unique room name in this project.");
-        const url = play.value.trim();
-        if (url && !playable(url)) throw new Error("Use a loopback HTTP or HTTPS game URL.");
-        const plan: Room = {
-          id: existing?.id ?? uid(),
-          kind: type.value as RoomKind,
-          name: title,
-          cwd: state.cwd,
-          play: url,
-          members: existing?.members ?? [],
-        };
-        directory.put(plan);
-        if (onCreated) {
-          onCreated(plan);
-          return;
-        }
-        await enterRoom(plan);
-      },
-      "primary",
-    );
-    modal.append(save);
-    if (existing)
-      modal.append(
-        button("Remove room, keep workers", () => {
-          dialog("Return workers to the main floor?", existing.name);
-          modal.append(
-            button(
-              "Remove room",
-              async () => {
-                directory.remove(existing);
-                await enterRoom();
-              },
-              "primary",
-            ),
-          );
-        }),
-      );
-    name.focus();
   }
   function showTraffic() {
     traffic.replaceChildren();
@@ -683,67 +795,18 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       notify("This worker is already on the way.");
       return;
     }
-    const cwd = view().cwd;
-    dialog("Move desk", desk.name);
-    const follow = el("input");
-    follow.type = "checkbox";
-    const option = el("label", "cast-check");
-    option.append(follow, "Follow the walk with my camera");
-    modal.append(option);
+    dialog("Send to another room", desk.name);
     const send = (destination?: Room) => {
       seating.release(desk.id);
       directory.assign(desk.id, destination);
       moving = desk.id;
       closeDesk();
       modal.close();
-      if (follow.checked) scene?.follow(desk.id);
     };
     for (const wing of wings) {
       if (wing.id === (directory.current()?.id ?? "")) continue;
       modal.append(button(wing.name, () => send(wing.plan)));
     }
-    modal.append(button("Create destination room", () => editRoom(undefined, send)));
-  }
-  function openReview(desk: Desk) {
-    dialog("Review work", desk.name + " / " + desk.role);
-    modal.classList.add("b2-wide");
-    reviewSession?.abort();
-    reviewSession = new AbortController();
-    const session = reviewSession;
-    const cwd = view().cwd;
-    const plan = directory.current();
-    const url = playable(plan?.play || "");
-    if (url) {
-      const action = button("Capture playtest", async () => {
-        action.textContent = "Recording…";
-        try {
-          const payload = JSON.stringify({ agentName: desk.name, role: desk.role, studio: plan?.name, url });
-          const quoted = "'" + payload.replaceAll("'", "'\\''") + "'";
-          const result = await shell.runShellCommand(`.lumon/bin/studio-proof ${quoted}`, { cwd });
-          if (result.exitCode !== 0) throw new Error(result.output || "Capture failed.");
-          if (!session.signal.aborted) {
-            await refresh();
-            if (!session.signal.aborted) openReview(desk);
-          }
-        } finally {
-          action.textContent = "Capture playtest";
-        }
-      });
-      action.title = `Record four seconds of ${url} with no keyboard input and publish to this desk`;
-      modal.append(action);
-    }
-    modal.append(
-      review(
-        shell,
-        view().cwd,
-        desk.name,
-        async (text) => {
-          await dispatch(desk.id, `[Director review] ${text}`);
-          modal.close();
-        },
-        reviewSession.signal,
-      ),
-    );
   }
   const shots = new Map<string, ImageBitmap | null>();
   function buildDesks(state: ShellState): Desk[] {
@@ -767,12 +830,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         return {
           id: conv.id,
           name,
-          role: rest.join(" — ") || "Studio engineer",
+          role: rest.join(" — ") || "Game maker",
           status,
           ...casting(conv.id, state),
-          summary: last?.content?.slice(-160) || report?.summary || "Ready for assignment",
-          tool: tool ? [tool.name, tool.status].join(" ") : "",
-          tokens: active ? totals(state) : "",
+          summary: report?.summary || "Ready for work",
+          tool: tool ? deeds([tool]) : "",
+          tokens: "",
           passed: report?.checkPassed,
           shot: picture(shot),
         };
@@ -791,12 +854,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       const harness = main && index < BANK ? available.shift()?.id : undefined;
       return {
         id: "seat:" + index,
-        name: harness ? harnessName(harness) : "Open desk",
-        role: harness ? "Harness · available" : "Unassigned",
+        name: harness ? nameOf(harness) : "Open desk",
+        role: harness ? "Looking for work" : "Nobody here yet",
         harness: harness || "",
         look: dress(harness || preferred(state), plain),
         status: harness ? "Available" : "Vacant",
-        summary: "Select to assign a worker",
+        summary: "Press E to hire",
         tool: "",
         tokens: "",
       };
@@ -806,38 +869,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (!cwd) return;
     const ready = await settings.prepare();
     if (!ready || cwd !== view().cwd || !ready.node) return;
-    if (ready.homeless) {
-      if (!ready.last) return chooseFolder(cwd);
-      await shell.selectProject(ready.last);
+    if (ready.studio) {
+      await shell.selectProject(ready.studio);
       return sync();
     }
     await store.load();
     sync();
-    await settings.discover();
-  }
-  // Only the first time: after that the studio opens where it was.
-  function chooseFolder(at: string) {
-    dialog("Where do your games live?", "B2   /   First day");
-    const folder = el("input");
-    folder.value = "~/Pigrance";
-    modal.append(
-      el("p", "", "Everything the studio makes stays in one folder: games, recordings, rooms and people."),
-      field("Folder", folder),
-      button(
-        "Open the studio",
-        async () => {
-          const wanted = folder.value.trim();
-          if (!/^(~\/|\/)./.test(wanted)) throw new Error("Start the folder with ~/ or /.");
-          const path = wanted.startsWith("~/") ? `"$HOME"/${quote(wanted.slice(2))}` : quote(wanted);
-          const { output, exitCode } = await run(shell, at, `mkdir -p ${path} && cd ${path} && pwd -P`);
-          if (exitCode !== 0) throw new Error(output.trim().slice(-200));
-          await shell.selectProject(output.trim());
-          modal.close();
-          sync();
-        },
-        "primary",
-      ),
-    );
+    void voice.status().catch(() => {});
+    await Promise.all([settings.discover(), settings.added()]);
   }
   function sync() {
     if (signal.aborted) return;
@@ -846,7 +885,6 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (workspaceChanged) {
       priorCwd = state.cwd;
       reports.clear();
-      projects = [];
       directory.open(state.cwd);
       if (party.owner) {
         store.open(shell, state.cwd, error, sync);
@@ -864,24 +902,23 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     }
     const visible = here.seats;
     desks = visible.filter((d) => !d.id.startsWith("seat:"));
-    room.textContent = current ? `${current.kind}  /  ${current.name}` : "Main office";
-    const bays = visible.length / BANK;
+    room.textContent = current?.name ?? "Main office";
     const game = current && production(current.id);
     stage.hidden = !game;
     stage.textContent = game ? progress(current.id) : "";
     stage.append(el("kbd", "", "O"));
     stage.dataset.status = game?.status ?? "";
     if (modal.open && modal.dataset.game) gamePanel(modal.dataset.game);
-    count.textContent =
-      (current
-        ? `${desks.length} ${desks.length === 1 ? "worker" : "workers"}`
-        : `${desks.length} unassigned`) + (bays > 1 ? ` · ${bays} bays` : "");
+    const busy = desks.filter((d) => d.status === "Running").length;
+    count.textContent = busy
+      ? `${busy} of ${desks.length} working`
+      : `${desks.length} ${desks.length === 1 ? "person" : "people"}`;
     const lacking = party.owner ? settings.problem() : "";
     tools.textContent = lacking;
     tools.hidden = !lacking;
     connect.hidden = !party.owner || state.models.length > 0 || performance.now() < settled;
     scene?.people(party.walkers.values());
-    for (const b of [recruit, greenlight, meet, batButton, gunButton]) b.hidden = !party.mayAct;
+    for (const b of [recruit, greenlight, bar, batButton, gunButton]) b.hidden = !party.mayAct;
     const walkers = [...party.walkers.values()];
     const key = JSON.stringify([
       here.id,
@@ -916,8 +953,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       }
       for (const [index, d] of visible.entries()) {
         if (d.status === "Vacant") continue;
-        const b = button("", () => (d.status === "Available" ? hire(d.harness) : inspect(d.id)), "b2-person");
-        b.title = `${d.name} · ${d.role} · ${harnessName(d.harness)}`;
+        const b = button("", () => (d.status === "Available" ? hire() : inspect(d.id)), "b2-person");
+        b.title = `${d.name} · ${d.role} · ${nameOf(d.harness)}`;
         b.ariaPressed = String(inspected === d.id);
         const info = el("span");
         info.append(
@@ -933,7 +970,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         strip.append(b);
       }
     }
-    scene?.portals(portals(state).slice(0, 3));
+    scene?.portals(
+      [...productions()]
+        .sort((a, b) => Number(b.id === current?.id) - Number(a.id === current?.id))
+        .slice(0, 3)
+        .map(({ id, game }) => ({ path: id, label: game.title, ...gameScreen(id) })),
+    );
+    showListener();
     if (inspected) updateDrawer(state);
     if (workspaceChanged) void refresh();
     if (state.activeRunId !== followed) {
@@ -941,36 +984,16 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       void watchRuns().catch(() => {});
     }
   }
-  function portals(state: ShellState) {
-    const command = deskReports().find((r) => r.portalCommand)?.portalCommand;
-    const plan = directory.current();
-    return [
-      {
-        path: state.cwd,
-        label: plan?.name || projectName(state.cwd),
-        command,
-        ...(plan && gameScreen(plan.id)),
-      },
-      ...directory.entries
-        .filter((r) => r.id !== plan?.id)
-        .map((r) => ({ path: r.id, label: r.name, ...gameScreen(r.id), action: "Enter studio   →" })),
-      ...projects.filter((p) => p.path !== state.cwd),
-    ];
-  }
-  // Reports of the people in this room.
-  const deskReports = () => desks.flatMap((d) => reports.get(d.name.toLowerCase()) ?? []);
   const built = (id: string) => {
     const p = production(id);
-    return !!p && (p.stage !== "core" || !!p.change || p.status === "ready");
+    return !!p && (p.stage !== "core" || !!p.change || !!p.result || p.status === "ready");
   };
   function progress(id: string) {
     const p = production(id);
     if (!p) return "";
     if (p.status === "ready") return "Ready to play";
-    const round = p.round ? ` · round ${p.round + 1}` : "";
-    return p.status === "paused"
-      ? "Paused"
-      : (p.change && p.stage === "core" ? "Your change" : stages[p.stage]) + round;
+    if (p.status === "paused") return "Waiting for you";
+    return stageName(p, p.stage) + (p.round ? `, round ${p.round + 1}` : "");
   }
   function gameScreen(id: string) {
     const p = production(id);
@@ -1016,48 +1039,82 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     );
     if (missing.length) sync();
   }
-  // Serve a game or its recording. A director on another computer names this one as they reach it.
-  async function serveGame(id: string, what: "game" | "recording", hostname = "127.0.0.1") {
-    const p = production(id);
-    const target = what === "game" ? p?.folder : p?.result?.recordingPath;
-    if (!target || !/^[\w.:-]+$/.test(hostname)) throw new Error("There is nothing to play yet.");
+  // Serve a game or a recording. A director on another computer names this one as they reach it.
+  async function serveGame(target: string, hostname = "127.0.0.1") {
+    if (!/^[\w.:-]+$/.test(hostname)) throw new Error("This computer was not found.");
     const { output, exitCode } = await run(
       shell,
       view().cwd,
       `.lumon/bin/studio-play ${quote(target)} ${quote(hostname)}`,
     );
-    if (exitCode !== 0)
-      throw new Error(what === "game" ? "There is no playable build yet." : "The recording is gone.");
+    if (exitCode !== 0) throw new Error("There is nothing to play yet.");
     return output.trim();
   }
-  async function openGame(id: string, what: "game" | "recording") {
-    // Open the tab while the click still counts, then send it to the game.
+  // What to open: a game by its room, one without a team by its folder, or the last video of a worker.
+  type Show = { id?: string; folder?: string; worker?: string };
+  function showing({ id, folder, worker }: Show, what: string) {
+    const p = id ? production(id) : undefined;
+    const old = shelf().find((g) => g.folder === folder);
+    const report = reports.get(
+      wings
+        .flatMap((w) => w.seats)
+        .find((d) => d.id === worker)
+        ?.name.toLowerCase() ?? "",
+    );
+    const target = worker
+      ? report?.recordingPath
+      : what === "game"
+        ? (p?.folder ?? old?.folder)
+        : p?.result?.recordingPath;
+    if (!target)
+      throw new Error(what === "game" ? "There is no playable version yet." : "There is no video yet.");
+    return target;
+  }
+  async function openGame(show: Show, what: "game" | "recording") {
+    // Open the tab while the click still counts, then send it to the game. Spoken orders and app windows get none.
     const page = window.open("about:blank", "_blank");
-    if (!page) throw new Error("Allow pop-ups for the studio to open the game.");
-    page.opener = null;
+    if (page) page.opener = null;
     try {
       const { hostname } = location;
       const url = party.owner
-        ? await serveGame(id, what)
-        : await party.ask("play", { id, what, hostname: hostname.replace(/^\[|\]$/g, "") });
+        ? await serveGame(showing(show, what))
+        : await party.ask("play", { ...show, what, hostname: hostname.replace(/^\[|\]$/g, "") });
       const to = new URL(String(url));
       if (to.protocol !== "http:" || !(playable(to.href) || to.hostname === hostname))
         throw new Error("The game could not be opened.");
-      page.location.href = to.href;
+      if (page) page.location.href = to.href;
+      else if (party.owner) await openHere(to.href);
+      else offer("Your browser wants a click for this.", to.href);
     } catch (e) {
-      page.close();
+      page?.close();
       throw e;
     }
   }
-  const playGame = (id: string) => openGame(id, "game");
+  // In the browser of this computer.
+  async function openHere(url: string, browser = "") {
+    const start = navigator.platform.startsWith("Mac")
+      ? `open ${browser && `-a ${quote(browser)}`}`
+      : "xdg-open";
+    const { exitCode } = await run(shell, view().cwd, `${start} ${quote(url)}`);
+    if (exitCode !== 0) throw new Error("The browser did not open.");
+  }
+  function offer(text: string, url: string) {
+    dialog("Ready", "B2   /   Play");
+    const link = el("a", "b2-play", "Open it");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.onclick = () => modal.close();
+    modal.append(el("p", "", text), link);
+  }
   // The production's buttons. The owner's window does them, for whoever asked.
-  function command(action: "hold" | "resume" | "change", id: string, text = "") {
-    return party.ask(action, { id, text });
+  function command(action: "hold" | "resume", id: string) {
+    return party.ask(action, { id });
   }
   async function stopEveryone(id: string, by: string) {
     const p = production(id);
     if (!p) return;
-    await producer.hold(id, by);
+    await producer.hold(id, `Stopped by ${by}. Say “keep going” when they may work again.`);
     await watchRuns();
     await Promise.all(p.crew.map((w) => running.get(w.id)).map((r) => r && shell.stopRun(r)));
     await watchRuns();
@@ -1067,49 +1124,47 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const p = production(id);
     if (!p) return;
     const busy = p.crew.filter((w) => running.has(w.id));
-    const key = JSON.stringify([id, p, busy.map((w) => w.id)]);
+    const key = JSON.stringify([id, p, busy.map((w) => w.id), p.crew.map((w) => assignment(w.id))]);
     const open = modal.open && modal.dataset.game === id;
     if (open && (key === panelKey || modal.querySelector("textarea")?.value)) return;
-    dialog(p.title, `Production   /   ${progress(id)}`);
+    dialog(p.title, progress(id));
     modal.dataset.game = id;
     panelKey = key;
-    const order = Object.keys(stages) as (keyof typeof stages)[];
+    const stages = flow(p);
     const steps = el("ol", "b2-steps");
-    for (const s of order.filter((s) => !(p.change && s === "content"))) {
-      const at = order.indexOf(p.stage),
-        i = order.indexOf(s);
-      const li = el("li", "", s === "core" && p.change ? "Your change" : stages[s]);
+    for (const [i, s] of stages.entries()) {
+      const at = stages.indexOf(p.stage);
+      const li = el("li", "", stageName(p, s));
       li.dataset.state = p.status === "ready" || i < at ? "done" : i === at ? "now" : "next";
       steps.append(li);
     }
     modal.append(steps);
     if (p.note) modal.append(el("div", "b2-warning", p.note));
-    const play = button(built(id) ? "Play" : "No build yet", () => playGame(id), "primary");
-    play.disabled = !built(id);
     const row = el("div", "b2-row");
+    const play = button(
+      built(id) ? "Play" : "Nothing to play yet",
+      () => openGame({ id }, "game"),
+      "primary",
+    );
+    play.disabled = !built(id);
     row.append(play);
-    if (p.status === "paused" && party.mayAct) row.append(button("Resume", () => command("resume", id)));
+    if (p.result?.recordingPath)
+      row.append(button("Watch the playtest", () => openGame({ id }, "recording")));
+    if (p.status === "paused" && party.mayAct) row.append(button("Keep going", () => command("resume", id)));
     if ((p.status === "working" || busy.length) && party.mayAct)
-      row.append(button(busy.length ? `Stop everyone (${busy.length})` : "Pause", () => command("hold", id)));
+      row.append(button("Stop everyone", () => command("hold", id)));
     modal.append(row);
-    if (p.result) {
-      const { passed, failures, framesPerSecond } = p.result;
-      const box = el("div", passed ? "b2-passed" : "b2-warning");
-      box.append(
-        el(
-          "strong",
-          "",
-          passed
-            ? `Studio playtest passed${framesPerSecond ? ` · ${framesPerSecond} fps` : ""}`
-            : `Studio playtest found ${failures.length} problem${failures.length === 1 ? "" : "s"}`,
-        ),
-      );
-      if (!passed) box.append(el("p", "", failures[0].slice(0, 260)));
-      const video = p.result.recordingPath;
-      if (video) box.append(button("Watch the playtest", () => openGame(id, "recording")));
-      modal.append(box);
+    const waiting = [...p.notes, ...p.next];
+    if (p.change || waiting.length) {
+      const asked = el("div", "b2-passed");
+      asked.append(el("strong", "", "You asked for"));
+      for (const text of [p.change, ...waiting.map((n) => n.text)].filter(Boolean))
+        asked.append(el("p", "", text));
+      modal.append(asked);
     }
-    const people = el("div", "b2-people");
+    modal.append(el("span", "b2-code", "The team"));
+    const people = el("div", "b2-team");
+    const now = working(p);
     for (const w of p.crew) {
       const chip = button(
         "",
@@ -1120,36 +1175,53 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         "b2-person",
       );
       const info = el("span");
-      info.append(
-        el("strong", "", w.name),
-        el("small", "", `${jobs[w.job]}${running.has(w.id) ? " · working" : ""}`),
-      );
-      const photo = el("span", "b2-photo");
-      photo.append(portrait(casting(w.id, view()).look, 96));
-      chip.append(photo, info);
+      const state = running.has(w.id)
+        ? "Working"
+        : now.includes(w) && p.runs[w.id] !== "done"
+          ? "About to start"
+          : nameOf(harnessOf(w));
+      info.append(el("strong", "", `${w.name}, ${w.role}`), el("small", "", w.does), el("small", "", state));
+      chip.append(photo(casting(w.id, view()).look), info);
       people.append(chip);
     }
     modal.append(people);
-    if (party.mayAct && (p.status === "ready" || (p.status === "paused" && p.result))) {
-      const text = el("textarea");
-      text.rows = 3;
-      text.placeholder = "What should change? The team builds it, tests it and tells you when it is ready.";
-      modal.append(
-        field("Request a change", text),
-        button(
-          "Send to the team",
-          async () => {
-            const change = text.value.trim();
-            if (!change) return text.focus();
-            await command("change", id, change.slice(0, 6000));
-            text.value = "";
-          },
-          "primary",
-        ),
-      );
-    }
+    if (party.mayAct)
+      modal.append(...ask("What should be different?", "Tell the team", (text) => order(text)));
   }
-  const team: Job[] = ["lead", "art", "sound", "levels", "qa"];
+  // A box to type or talk into, with its button.
+  function ask(placeholder: string, label: string, send: (text: string) => Promise<unknown>) {
+    const text = el("textarea");
+    text.rows = 3;
+    text.maxLength = 4000;
+    text.placeholder = placeholder;
+    text.ariaLabel = placeholder;
+    const row = el("div", "b2-row b2-ask");
+    const go = button(
+      label,
+      async () => {
+        const said = text.value.trim();
+        if (!said) return text.focus();
+        text.value = "";
+        modal.close();
+        await send(said);
+      },
+      "primary",
+    );
+    text.onkeydown = (e) => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      go.click();
+    };
+    const mic = el("button");
+    mic.type = "button";
+    // Not `button`, which is off while it works: a second press ends it.
+    mic.onclick = () => void talk(() => false).catch(error);
+    mic.append(el("span", "", "Talk"));
+    mic.title = "Say it instead of typing";
+    mic.prepend(icon("mic"));
+    row.append(mic, go);
+    return [text, row];
+  }
   const takenNames = () =>
     shell
       .getState()
@@ -1174,36 +1246,63 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       return free;
     });
   }
+  // What the teams think with, unless a worker has been given something else.
+  function teamModel() {
+    const { models, activeModel } = view();
+    const kept = store.get("model");
+    return (
+      (models.find((m) => m.id === kept) ?? models.find((m) => m.id === activeModel) ?? models[0])?.id ?? ""
+    );
+  }
+  // The floor manager only has to understand, and quickly. A small model of the same account does.
+  function quickModel(may: (id: string) => boolean) {
+    const model = teamModel();
+    const small = view().models.find(
+      (m) => providerOf(m.id) === providerOf(model) && /haiku|flash|mini|luna|lite/i.test(m.id) && may(m.id),
+    );
+    return small?.id ?? model;
+  }
+  async function hireAs(name: string, job: Role, harness: string, look?: Outfit) {
+    const id = await employ(name, job.role, teamModel());
+    cast(id, { harness, look });
+    return id;
+  }
+  // The agents of a new team: a mix of the PiG harnesses. Others' accounts only when asked for.
+  function usual(count: number) {
+    const ready = view().harnesses.filter((h) => h.available !== false && !talksOnly(h.id));
+    const pigs = ready.filter((h) => (members().find((m) => m.id === h.id)?.kind ?? "pig") === "pig");
+    return Array.from({ length: count }, (_, i) => {
+      return pigs[i % pigs.length]?.id ?? "pig-lumon";
+    });
+  }
   async function produce(
-    plan: {
-      title: string;
-      pitch: string;
-      model: string;
-      names: string[];
-      harnesses: string[];
-      looks: Outfit[];
-    },
+    plan: { title: string; pitch: string; roles: (Role & { harness?: string })[]; folder?: string },
     by: string,
   ) {
-    const { title, pitch, model, harnesses, looks } = plan;
-    const names = vacant(plan.names);
+    const { title, pitch } = plan;
     const { cwd } = view();
+    const jobs: (Role & { harness?: string })[] = [lead, ...plan.roles, tester];
+    const names = freshNames(jobs.length, takenNames()),
+      looks = randomOutfits(jobs.length),
+      agents = usual(jobs.length);
     const slug =
       title
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "") || "game";
     const used = new Set(productions().map(({ game }) => game.folder));
-    let folder = `games/${slug}`;
+    let folder = plan.folder ?? `games/${slug}`;
     const exists = async (path: string) =>
       used.has(path) || (await run(shell, cwd, `test -e ${quote(path)}`)).exitCode === 0;
-    for (let n = 2; await exists(folder); n++) folder = `games/${slug}-${n}`;
+    if (!plan.folder) for (let n = 2; await exists(folder); n++) folder = `games/${slug}-${n}`;
     const crew: Crew[] = [];
-    for (const [i, job] of team.entries()) {
-      const id = await employ(names[i], jobs[job], model);
-      cast(id, harnesses[i], looks[i]);
+    for (const [i, job] of jobs.entries()) {
+      const harness = job.harness || agents[i];
+      const id = await hireAs(names[i], job, harness, looks[i]);
       store.set("seat:" + id, i);
-      crew.push({ id, name: names[i], job, harness: harnesses[i] });
+      const part = job === lead ? "lead" : job === tester ? "qa" : "maker";
+      const { role, does, craft, file } = job;
+      crew.push({ id, name: names[i], part, role, does, craft, file, harness });
     }
     const room: Room = {
       id: uid(),
@@ -1214,38 +1313,43 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       members: crew.map((w) => w.id),
     };
     directory.put(room);
-    await producer.start(room.id, { title, pitch, folder, model, crew, by });
-    await shell.refreshDurableConversations();
-    void producer.tick(cwd).catch(error);
-    return { room: room.id, lead: names[0] };
-  }
-  async function recruitOne(plan: {
-    name: string;
-    role: string;
-    model: string;
-    harness: string;
-    look?: Outfit;
-    room: string;
-  }) {
-    const id = await employ(vacant([plan.name])[0], plan.role, plan.model);
-    cast(id, plan.harness, plan.look);
-    directory.assign(
-      id,
-      directory.entries.find((r) => r.id === plan.room),
+    const model = teamModel();
+    await producer.start(
+      room.id,
+      { title, pitch, folder, model, crew, by },
+      plan.folder ? "ready" : "working",
     );
     await shell.refreshDurableConversations();
-    return id;
+    void producer.tick(cwd).catch(error);
+    return { id: room.id, crew };
+  }
+  const shelf = () => {
+    const list = store.get("shelf");
+    const used = new Set(productions().map(({ game }) => game.folder));
+    return (Array.isArray(list) ? (list as { folder: string; title: string }[]) : []).filter(
+      (g) => !used.has(g.folder),
+    );
+  };
+  async function adopt(folder: string, by: string) {
+    const old = shelf().find((g) => g.folder === folder);
+    if (!old) throw new Error("That game is gone.");
+    const pitch =
+      "This game was made earlier. DESIGN.md and its files say what it is. Keep what is good about it.";
+    return (await produce({ title: old.title, pitch, roles: [], folder }, by)).id;
   }
   // Everything only the owner's window can do. Invited directors ask for it by name, so every value
   // here may come from another person's browser and is checked before it is used.
   async function perform(action: string, args: Args, who: string, person?: string): Promise<unknown> {
     if (!store.ready) throw new Error("The studio is still opening. Try again.");
-    if (["greenlight", "resume", "change"].includes(action) && settings.problem())
-      throw new Error(`Not yet: ${settings.problem()}. See Settings, Tools.`);
     const mine = !person;
     const permit = (id: string) => {
-      if (person && !mayUse(person, id))
-        throw new Error(`${id || "This model"} is not one of your models here. Ask the studio's owner.`);
+      if (!id)
+        throw new Error(
+          mine
+            ? "No AI account is connected yet. Open Settings, AI accounts."
+            : "You have no models here yet. Ask the studio's owner to allow some.",
+        );
+      if (person && !mayUse(person, id)) throw new Error(`You can't use ${id} here. Ask the studio's owner.`);
       return id;
     };
     const allowed = (harness: string) => {
@@ -1253,11 +1357,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         throw new Error(`${harnessName(harness)} is not one of your agents here. Ask the studio's owner.`);
       return harness;
     };
-    // Whoever sends a game back to work uses the model and the agents it runs on.
+    // Whoever sends a game back to work uses the models and the agents it runs on.
     const permitGame = (id: string) => {
       const p = production(id);
-      permit(p?.model ?? "");
-      for (const w of p?.crew ?? []) allowed(harnessOf(w));
+      for (const w of p?.crew ?? []) {
+        permit(modelOf(p!, w));
+        allowed(harnessOf(w));
+      }
     };
     const words = (key: string, max: number) => {
       const value = args[key];
@@ -1274,15 +1380,15 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const tell = (message: string) => {
       if (!mine) notify(`${who} ${message}`);
     };
-    const model = () => {
-      const id = words("model", 200);
-      if (!view().models.some((m) => m.id === id)) throw new Error("Choose a model the studio has.");
-      return permit(id);
-    };
     const installed = (id: unknown) => {
       if (typeof id !== "string" || !view().harnesses.some((h) => h.id === id && h.available !== false))
         throw new Error(`${harnessName(String(id).slice(0, 80))} can't work here.`);
       return allowed(id);
+    };
+    const model = (id: unknown) => {
+      if (typeof id !== "string" || !view().models.some((m) => m.id === id))
+        throw new Error("The studio does not have that model.");
+      return permit(id);
     };
     const worker = (id: unknown) => {
       const conv = view().durableConversations.find(
@@ -1292,57 +1398,30 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       return { id: conv.id, name: personOf(conv.title) };
     };
     switch (action) {
-      case "greenlight": {
-        const { names, looks, harnesses } = args;
-        if (
-          !Array.isArray(names) ||
-          !Array.isArray(looks) ||
-          !Array.isArray(harnesses) ||
-          harnesses.length !== team.length ||
-          names.length !== team.length ||
-          !names.every((n) => typeof n === "string" && /^[\p{L}\p{N} .'-]{1,32}$/u.test(n))
-        )
-          throw new Error("Check the team.");
-        const spare = randomOutfits(team.length);
-        const plan = {
-          title: words("title", 40),
-          pitch: words("pitch", 6000),
-          model: model(),
-          names,
-          harnesses: harnesses.map((h) => {
-            if (talksOnly(installed(h)))
-              throw new Error(`${harnessName(String(h))} can only talk. Pick another harness.`);
-            return installed(h);
-          }),
-          looks: spare.map((look, i) => parseOutfit(looks[i]) ?? look),
-        };
-        // The next game starts from the owner's last choice of team.
-        if (mine) store.set("team", plan.harnesses);
-        const made = await produce(plan, who);
-        tell(`greenlit ${plan.title}`);
-        return made;
+      case "direct": {
+        const said = words("text", 4200);
+        const may = { permit, allowed, permitGame, model, installed };
+        const quick = permit(quickModel((id) => !person || mayUse(person, id)));
+        const answer = await direct(
+          said,
+          String(args.room ?? ""),
+          String(args.looking ?? ""),
+          who,
+          mine,
+          quick,
+          may,
+        );
+        tell(`said: “${said.slice(0, 120)}”`);
+        return answer;
       }
-      case "hire": {
-        const name = words("name", 48);
-        const id = await recruitOne({
-          name,
-          role: words("role", 80),
-          model: model(),
-          harness: installed(args.harness),
-          look: parseOutfit(args.look),
-          room: typeof args.room === "string" ? args.room : "",
-        });
-        tell(`hired ${name}`);
-        return id;
-      }
+      case "adopt":
+        permit(teamModel());
+        return adopt(words("folder", 120), who);
       case "say": {
         const w = worker(words("id", 40));
         const prompt = words("text", 9000);
-        const uses = view().durableConversations.find((c) => c.id === w.id)?.model || view().activeModel;
-        permit(uses);
-        await watchRuns();
-        const own = running.get(w.id);
-        if (own) return void (await shell.steerRun(own, prompt, "steer"));
+        const uses = permit(assignment(w.id)?.model ?? teamModel());
+        await interrupt(w.id);
         await assignWork(shell, w, {
           prompt,
           harness: installed(casting(w.id, view()).harness),
@@ -1362,38 +1441,40 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         const { id, title } = game();
         permitGame(id);
         await producer.resume(id);
-        tell(`resumed ${title}`);
+        tell(`set ${title} going again`);
         return;
       }
-      case "change": {
-        const { id, title } = game();
-        permitGame(id);
-        await producer.change(id, words("text", 6000), who);
-        tell(`asked for a change to ${title}`);
-        return;
+      case "fire":
+        return dismiss(worker(words("id", 40)).id);
+      case "play": {
+        const show = {
+          id: String(args.id ?? ""),
+          folder: String(args.folder ?? ""),
+          worker: String(args.worker ?? ""),
+        };
+        return serveGame(
+          showing(show, args.what === "recording" ? "recording" : "game"),
+          words("hostname", 253),
+        );
       }
-      case "play":
-        return serveGame(game().id, args.what === "recording" ? "recording" : "game", words("hostname", 253));
       case "set": {
         const key = words("key", 120),
           value = args.value ?? undefined,
           [, kind, id] = /^(room|seat|cast):([\w-]+)$/.exec(key) ?? [];
         if (kind === "room") {
-          if (value !== undefined) {
-            if (!validRoom(value) || value.id !== id || value.cwd !== view().cwd || value.name.length > 48)
-              throw new Error("Check the room.");
-            if (value.play && !playable(value.play)) throw new Error("Use a loopback game URL.");
-            value.members.forEach(worker);
-            const { name, kind, cwd, play, members } = value;
-            store.set(key, { id, name, kind, cwd, play, members });
-          } else store.set(key, undefined);
+          // Coworkers move people between rooms. Rooms come and go with their games.
+          const now = directory.entries.find((r) => r.id === id);
+          if (!now || !validRoom(value)) throw new Error("Check the room.");
+          value.members.forEach(worker);
+          store.set(key, { ...now, members: value.members });
         } else if (kind === "seat") {
           if (value !== undefined && !(Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 400))
             throw new Error("Check the desk.");
           store.set(key, value);
         } else if (kind === "cast" && value && typeof value === "object" && "harness" in value) {
           const look = "look" in value ? parseOutfit(value.look) : undefined;
-          store.set(key, { harness: installed(value.harness), look });
+          const uses = "model" in value && value.model ? model(value.model) : undefined;
+          store.set(key, { harness: installed(value.harness), look, model: uses });
         } else throw new Error("That can't be changed from here.");
         return;
       }
@@ -1401,117 +1482,348 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         throw new Error("This studio does not know that request. Reload both windows.");
     }
   }
-  const noModel = () =>
-    party.owner
-      ? "No model is ready. Connect one under Settings first."
-      : "You have no models here yet. Ask the studio's owner to allow some.";
+  // End what somebody is doing, so that they hear the next message at once.
+  async function interrupt(id: string) {
+    const run = await currentRun(id);
+    if (!run) return;
+    await shell.stopRun(run);
+    for (let i = 0; i < 40 && (await currentRun(id)); i++) await pause(150);
+  }
+  async function dismiss(id: string) {
+    for (const { id: game, game: p } of productions()) {
+      const w = p.crew.find((w) => w.id === id);
+      if (!w) continue;
+      if (w.part !== "maker") throw new Error(`${p.title} can't do without its ${w.role}.`);
+      await producer.part(game, id);
+    }
+    await interrupt(id);
+    directory.assign(id);
+    await shell.apiFetch(`/api/durable/conversations/${id}/archive`, {
+      method: "POST",
+      body: JSON.stringify({ archived: true }),
+    });
+    await shell.refreshDurableConversations();
+  }
+
+  // What the directors and the floor manager said last, so that "it" and "her" mean something.
+  const talked: { director: string; said: string; you: string }[] = [];
+  let lastGame = "";
+  interface May {
+    permit(model: string): string;
+    allowed(harness: string): string;
+    permitGame(id: string): void;
+    model(id: unknown): string;
+    installed(id: unknown): string;
+  }
+  // What the window of whoever spoke does next.
+  interface Answer {
+    say: string;
+    go?: string;
+    show?: { target: Show; what: "game" | "recording" };
+    talk?: { worker: string; text: string };
+    tools?: string;
+  }
+  async function direct(
+    said: string,
+    room: string,
+    looking: string,
+    who: string,
+    mine: boolean,
+    quick: string,
+    may: May,
+  ): Promise<Answer> {
+    const everybody = wings.flatMap((w) => w.seats).filter((d) => !d.id.startsWith("seat:"));
+    const here = production(room) ? room : "";
+    if (isStop(said)) {
+      const id = here || (production(lastGame)?.status === "working" ? lastGame : "");
+      if (production(id)?.status !== "working") return { say: "Nobody is working right now." };
+      await stopEveryone(id, who);
+      return { say: `Everybody on ${production(id)!.title} has stopped.` };
+    }
+    const all = productions();
+    const agents = view().harnesses.filter((h) => h.available !== false && !talksOnly(h.id));
+    const usable = (check: () => unknown) => {
+      try {
+        check();
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const person = (id: string) => {
+      const desk = everybody.find((d) => d.id === id);
+      return desk && { name: desk.name, role: desk.role };
+    };
+    const situation = {
+      director: who,
+      standing_in: all.find((g) => g.id === room)?.game.title ?? "Main office",
+      looking_at: person(looking) ?? null,
+      games: [
+        ...all.map(({ id, game: p }) => ({
+          title: p.title,
+          they_stand_here: id === room,
+          status: `${progress(id)}${p.note ? `. ${p.note}` : ""}`,
+          can_be_played: built(id),
+          has_video: !!p.result?.recordingPath,
+          ...(id === room || all.length < 3 ? { pitch: p.pitch.slice(0, 700) } : {}),
+          last_playtest: p.result ? (p.result.passed ? "passed" : "found problems") : "none yet",
+          wanted_but_not_done_yet: [
+            p.change,
+            ...p.notes.map((n) => n.text),
+            ...p.next.map((n) => n.text),
+          ].filter(Boolean),
+          team: p.crew.map((w) => ({
+            name: w.name,
+            role: w.role,
+            does: w.does,
+            agent: nameOf(harnessOf(w)),
+            now: running.has(w.id)
+              ? "working"
+              : p.status !== "working"
+                ? "free"
+                : p.runs[w.id] === "done"
+                  ? "finished their part"
+                  : "waiting for their turn, has not started",
+            ...(id === room ? { last_report: reports.get(w.name.toLowerCase())?.summary.slice(0, 260) } : {}),
+          })),
+        })),
+        ...shelf().map((g) => ({ title: g.title, status: "Made before, has no team", can_be_played: true })),
+      ],
+      people_without_a_game: everybody
+        .filter((d) => !all.some(({ game }) => game.crew.some((w) => w.id === d.id)))
+        .map((d) => ({ name: d.name, role: d.role, busy: running.has(d.id) })),
+      agents: agents.filter((h) => usable(() => may.allowed(h.id))).map((h) => nameOf(h.id)),
+      models: view()
+        .models.filter((m) => usable(() => may.permit(m.id)))
+        .map((m) => m.id),
+      last_said: talked.slice(-5),
+      said,
+    };
+    const orders = await consult(shell, view().cwd, quick, situation);
+    // Somebody called by name is who should answer, whatever the floor manager makes of it.
+    const called = /^(?:(?:hey|hi|yo|ok|okay|so)[\s,]+)?(\p{L}+)\b/iu.exec(said)?.[1].toLowerCase();
+    const addressed = everybody.find((d) => d.name.toLowerCase() === called);
+    if (!orders.actions.length && addressed)
+      orders.actions.push({ do: "talk", worker: addressed.name, text: said });
+    const facts: string[] = [];
+    let failed = false;
+    const answer: Answer = { say: "" };
+    const find = (name: string) => {
+      const wanted = closest(productions(), name, ({ game }) => game.title)?.id;
+      if (wanted || name) return wanted ?? "";
+      return here || (production(lastGame) ? lastGame : "") || (all.length === 1 ? all[0].id : "");
+    };
+    // A game without a team gets one when something is wanted of it.
+    const need = async (name: string) => {
+      const id = find(name);
+      if (id) return id;
+      const old = closest(shelf(), name, (g) => g.title);
+      if (!old) throw new Error(name ? `There is no game called ${name}.` : "Which game do you mean?");
+      may.permit(teamModel());
+      return adopt(old.folder, who);
+    };
+    const somebody = (name: string) => {
+      // "The artist" is the one of this room.
+      const near = everybody.filter((d) => production(here)?.crew.some((w) => w.id === d.id));
+      const found = [near, everybody]
+        .flatMap((all) => [closest(all, name, (d) => d.name), closest(all, name, (d) => d.role)])
+        .find((d) => d);
+      if (!found) throw new Error(`Nobody here is called ${name}.`);
+      return found;
+    };
+    const agentFor = (name?: string) => {
+      if (!name) return;
+      const found = closest(agents, name, (h) => nameOf(h.id));
+      if (!found) throw new Error(`There is no agent called ${name} here.`);
+      return may.installed(found.id);
+    };
+    const hear = async (id: string, text: string, ids: string[]) => {
+      const { when, names, stop } = await producer.tell(view().cwd, id, text, ids, who);
+      await Promise.all(stop.map((r) => shell.stopRun(r).catch(() => {})));
+      const they = listed(names);
+      facts.push(
+        when === "now"
+          ? `${they} ${names.length > 1 ? "are" : "is"} on it.`
+          : when === "later"
+            ? `${they} will do that as soon as it is their turn.`
+            : "This round is nearly done, so the team does that right after it.",
+      );
+      void producer.tick(view().cwd).catch(error);
+    };
+    for (const a of orders.actions) {
+      try {
+        switch (a.do) {
+          case "new_game": {
+            may.permit(teamModel());
+            if (settings.stuck()) throw new Error(settings.stuck());
+            const roles = a.team.map((t) => ({ ...t, harness: agentFor(t.agent) }));
+            const pitch = `${a.pitch}\n\nIn the director's own words: ${said.replace(/^New game idea: /, "")}`;
+            const { id, crew } = await produce({ title: a.title, pitch, roles }, who);
+            const [first, ...rest] = crew;
+            const team = rest
+              .filter((w) => w.part === "maker")
+              .map((w) => `${w.name}, the ${w.role.toLowerCase()}`);
+            facts.push(
+              `${a.title} is on. ${first.name} builds the first playable version` +
+                (team.length ? `, then ${listed(team)} add their parts.` : "."),
+            );
+            lastGame = answer.go = id;
+            break;
+          }
+          case "change": {
+            const id = await need(a.game);
+            may.permitGame(id);
+            const crew = production(id)!.crew;
+            const ids = a.who.flatMap(
+              (n) => closest(crew, n, (w) => w.name) ?? closest(crew, n, (w) => w.role) ?? [],
+            );
+            await hear(
+              id,
+              a.text,
+              ids.map((w) => w.id),
+            );
+            lastGame = id;
+            if (!here) answer.go = id;
+            break;
+          }
+          case "talk": {
+            const w = somebody(a.worker);
+            const at = all.find(({ game }) =>
+              working(game).some((c) => c.id === w.id && game.runs[c.id] !== "done"),
+            );
+            if (at) await hear(at.id, a.text, [w.id]);
+            else {
+              answer.talk = { worker: w.id, text: a.text };
+              facts.push(`Here is ${w.name}.`);
+            }
+            break;
+          }
+          case "hire": {
+            may.permit(teamModel());
+            const id = a.game || here ? await need(a.game) : "";
+            const [name] = freshNames(1, takenNames());
+            const harness = agentFor(a.agent) ?? usual(3)[2];
+            const { role, does, craft } = a;
+            const used = new Set(production(id)?.crew.map((w) => w.file));
+            let file = a.file;
+            for (let n = 2; used.has(file); n++) file = a.file.replace(/\.js$/, `-${n}.js`);
+            const worker = await hireAs(name, a, harness, randomOutfits(1)[0]);
+            if (id) {
+              directory.assign(
+                worker,
+                directory.entries.find((r) => r.id === id),
+              );
+              await producer.join(id, { id: worker, name, part: "maker", role, does, craft, file, harness });
+            }
+            await shell.refreshDurableConversations();
+            facts.push(`${name} is your new ${role.toLowerCase()}.`);
+            if (id)
+              await hear(id, `${name} joined as ${role}. Add what they make to the game: ${does}`, [worker]);
+            break;
+          }
+          case "fire": {
+            const w = somebody(a.worker);
+            await dismiss(w.id);
+            facts.push(`${w.name} has left the building.`);
+            break;
+          }
+          case "switch": {
+            const harness = agentFor(a.agent);
+            const model = a.model ? may.model(closest(view().models, a.model, (m) => m.id)?.id) : undefined;
+            const everyone = !a.who.length || a.who.some((n) => /^(every|all)/i.test(n));
+            const crew = production(here)?.crew;
+            const people = everyone
+              ? crew
+                ? everybody.filter((d) => crew.some((w) => w.id === d.id))
+                : everybody
+              : a.who.map(somebody);
+            for (const d of people) {
+              const now = assignment(d.id);
+              cast(d.id, { harness: harness ?? now?.harness ?? d.harness, model: model ?? now?.model });
+            }
+            if (everyone && model && !crew && mine) store.set("model", model);
+            const to = [harness && nameOf(harness), model && nameOfModel(model)]
+              .filter(Boolean)
+              .join(" with ");
+            const busy = people.some((d) => running.has(d.id));
+            facts.push(
+              `${everyone ? "Everybody works" : listed(people.map((d) => d.name)) + (people.length > 1 ? " work" : " works")} on ${to} from ${busy ? "the next task" : "now"} on.`,
+            );
+            break;
+          }
+          case "tools":
+            if (!mine) throw new Error("Only the studio's owner can bring in new tools.");
+            answer.tools = a.search;
+            facts.push("I opened the tools page. You decide there what comes in.");
+            break;
+          case "play":
+          case "watch": {
+            const id = find(a.game);
+            const old = id ? undefined : closest(shelf(), a.game, (g) => g.title);
+            const what = a.do === "play" ? "game" : "recording";
+            const target = { id, folder: old?.folder };
+            showing(target, what);
+            answer.show = { target, what };
+            facts.push(what === "game" ? "Here it comes." : "Here is the last playtest.");
+            if (id) lastGame = id;
+            break;
+          }
+          case "go":
+            answer.go = /main|office|lobby/i.test(a.game) ? "main" : await need(a.game);
+            facts.push("This way.");
+            break;
+          case "stop": {
+            const id = find(a.game);
+            if (!id) throw new Error("Which game do you mean?");
+            await stopEveryone(id, who);
+            facts.push(`Everybody on ${production(id)!.title} has stopped.`);
+            break;
+          }
+          case "continue": {
+            const id = await need(a.game);
+            may.permitGame(id);
+            if (production(id)?.status !== "paused")
+              throw new Error(`${production(id)!.title} is not waiting for anything.`);
+            await producer.resume(id);
+            facts.push(`${production(id)!.title} goes on.`);
+            break;
+          }
+          case "rename": {
+            const id = await need(a.game);
+            await producer.rename(id, a.title);
+            const r = directory.entries.find((r) => r.id === id);
+            if (r) directory.put({ ...r, name: a.title });
+            facts.push(`It is called ${a.title} now.`);
+          }
+        }
+      } catch (e) {
+        failed = true;
+        facts.push(e instanceof Error ? e.message : String(e));
+      }
+    }
+    // It tends to promise what has not happened, so beside an order its own words count only for the making of games.
+    const own = !failed && orders.actions.every((a) => a.do === "new_game" || a.do === "change");
+    answer.say =
+      [own && orders.say, ...facts].filter(Boolean).join(" ") || "I did not catch that. Say it again?";
+    talked.push({ director: who, said, you: answer.say });
+    if (talked.length > 8) talked.shift();
+    return answer;
+  }
+  const nameOf = (harness: string) =>
+    view().harnesses.find((h) => h.id === harness)?.name || harnessName(harness);
+  const nameOfModel = (id: string) =>
+    (view().models.find((m) => m.id === id)?.name || id).replace(/^[^/]+\//, "");
   // Grouped by provider, so it is plain whose account a choice uses.
-  function modelSelect(state: ShellState) {
+  function modelSelect(chosen: string) {
     const select = el("select");
-    const groups = Map.groupBy(state.models, (m) => providerOf(m.id));
-    for (const [provider, models] of groups) {
+    for (const [provider, models] of Map.groupBy(view().models, (m) => providerOf(m.id))) {
       const group = el("optgroup");
       group.label = provider;
-      for (const m of models) group.append(new Option(m.name || m.id, m.id));
+      for (const m of models) group.append(new Option(nameOfModel(m.id), m.id));
       select.append(group);
     }
-    select.value = state.activeModel;
-    if (!select.value && state.models[0]) select.value = state.models[0].id;
+    select.value = chosen;
     return select;
-  }
-  function newGame() {
-    const state = view();
-    dialog("New game", "Studio   /   Greenlight");
-    const pitch = el("textarea");
-    pitch.rows = 4;
-    pitch.maxLength = 6000;
-    pitch.placeholder = "Describe the game you want to play.";
-    const title = el("input");
-    title.maxLength = 40;
-    title.value = `Game ${productions().length + 1}`;
-    const model = modelSelect(state);
-    let names = freshNames(team.length, takenNames());
-    const looks = randomOutfits(team.length);
-    const ready = state.harnesses.filter((h) => h.available !== false && !talksOnly(h.id));
-    // The team of the last game, or else a mix of the PiG harnesses. Others' accounts are only used when picked.
-    const last = store.get("team");
-    const pigs = ready.filter((h) => (members().find((m) => m.id === h.id)?.kind ?? "pig") === "pig");
-    const harnesses = team.map((_, i) => {
-      const before: unknown = Array.isArray(last) ? last[i] : undefined;
-      return ready.find((h) => h.id === before)?.id ?? pigs[i % pigs.length]?.id ?? "pig-lumon";
-    });
-    const people = el("div", "b2-people");
-    const show = () => {
-      people.replaceChildren();
-      team.forEach((job, i) => {
-        const card = el("div", "b2-person b2-hire"),
-          info = el("span"),
-          photo = el("span", "b2-photo");
-        const runs = harnessSelect(ready, harnesses[i]);
-        runs.ariaLabel = `${names[i]}'s harness`;
-        const dressed = () => photo.replaceChildren(portrait(dress(harnesses[i], looks[i]), 96));
-        runs.onchange = () => {
-          harnesses[i] = runs.value;
-          dressed();
-          accounts();
-        };
-        dressed();
-        info.append(el("strong", "", names[i]), el("small", "", jobs[job]), runs);
-        card.append(photo, info);
-        people.append(card);
-      });
-      people.append(
-        button("New names", () => {
-          names = freshNames(team.length, [...takenNames(), ...names]);
-          show();
-        }),
-      );
-    };
-    const paid = el("p");
-    const accounts = () => {
-      const own = [...new Set(harnesses.filter(ownAccount).map(harnessName))];
-      paid.textContent = own.length
-        ? `${own.join(", ")} ${own.length === 1 ? "works" : "work"} on ${party.owner ? "your" : "the owner's"} account there, and with ${own.length === 1 ? "its" : "their"} own model unless it has the one picked here.`
-        : "";
-    };
-    show();
-    accounts();
-    const fields = el("div", "b2-fields");
-    fields.append(field("Working title", title), field("Model", model));
-    modal.append(
-      field("The pitch", pitch),
-      fields,
-      people,
-      paid,
-      el(
-        "p",
-        "",
-        "Five people build, test and fix it until it passes a real playtest. That is at least six model runs.",
-      ),
-      button(
-        "Greenlight",
-        async () => {
-          const text = pitch.value.trim(),
-            name = title.value.trim();
-          if (!text) return pitch.focus();
-          if (!name) return title.focus();
-          if (!model.value) throw new Error(noModel());
-          const made = (await party.ask("greenlight", {
-            title: name,
-            pitch: text,
-            model: model.value,
-            names,
-            harnesses,
-            looks,
-          })) as { room: string; lead: string };
-          if (!party.owner) await shell.refreshDurableConversations();
-          await arrive(made.room);
-          notify(`${name} is greenlit · ${made.lead} is building the core`);
-        },
-        "primary",
-      ),
-    );
-    pitch.focus();
   }
   // The room another window just made reaches this one with the next board.
   async function arrive(id: string) {
@@ -1557,7 +1869,6 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   async function refresh() {
     if (!party.owner) return; // The board brings reports and pictures.
     const { cwd } = view();
-    const list = await shell.listProjects().catch(() => []);
     const next = new Map<string, Report>();
     for (const desk of wings.flatMap((w) => w.seats).filter((d) => !d.id.startsWith("seat:"))) {
       const path = reportFile(desk.name);
@@ -1574,13 +1885,22 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       }
     }
     if (signal.aborted || cwd !== view().cwd) return;
-    projects = list.map((p) => ({ path: p.path, label: p.name || projectName(p.path) }));
     reports = next;
     sync();
     void loadShots(cwd).catch(() => {});
+    // Games that lie in the studio's folder, also those no team here has made.
+    const { output } = await run(shell, cwd, "ls -d games/*/index.html 2>/dev/null");
+    const found = output.split("\n").flatMap((line) => {
+      const folder = /^(games\/([\w-]+))\/index\.html$/.exec(line.trim());
+      const title = folder?.[2].replace(/-+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      return folder && title ? [{ folder: folder[1], title }] : [];
+    });
+    if (store.ready && cwd === store.cwd) store.set("shelf", found);
   }
   async function inspect(id: string) {
-    hush();
+    const wing = wings.find((w) => w.seats.some((d) => d.id === id));
+    if (wing && wing.id !== directory.active) await enterRoom(wing.plan);
+    voice.hush();
     const n = ++selection;
     selecting = true;
     scene?.syncInput();
@@ -1590,7 +1910,6 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       if (view().activeDurableId !== id) throw new Error("Desk unavailable.");
       inspected = id;
       drawerKey = "";
-      tab = "monitor";
       sync();
       scene?.jump("desk", id);
       void refresh();
@@ -1625,6 +1944,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     });
     return { promise, stop };
   }
+  // A coworker's page is not told when a run ends.
+  async function finished(id: string) {
+    await pause(1500);
+    while (!signal.aborted && (await currentRun(id))) await pause(700);
+    await shell.selectDurableConversation(id);
+  }
   // Resolves once the worker has the message; `done` settles when its run ends.
   async function dispatch(id: string, text: string) {
     if (!party.mayAct)
@@ -1635,32 +1960,27 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       throw new Error("Desk changed. Select it again.");
     const desk = desks.find((d) => d.id === id);
     if (!desk) throw new Error("Worker left this project.");
-    const own = party.owner && (await currentRun(id));
-    if (own) {
-      await shell.steerRun(own, text, "steer");
-      return { done: Promise.resolve() };
-    }
+    if (party.owner) await interrupt(id);
     if (!state.harnesses.some((h) => h.id === desk.harness && h.available !== false))
       throw new Error(
         party.owner || !ownAccount(desk.harness)
-          ? `${harnessName(desk.harness)} can't work here. Change it in Character, or see Settings, Harnesses.`
+          ? `${harnessName(desk.harness)} can't work here. Press Change at the desk, or see Settings, Workers.`
           : `${harnessName(desk.harness)} is not one of your agents here. Ask the studio's owner.`,
       );
     const plan = directory.current();
-    const assignment = `[Studio: ${plan?.name || projectName(state.cwd)} · Desk: ${desk.name} · Role: ${desk.role} · Director: ${party.name}]${temper(desk.harness)}`;
+    const intro = `[Studio: ${plan?.name || "Main office"} · Desk: ${desk.name} · Role: ${desk.role} · Director: ${party.name}]${temper(desk.harness)}`;
     if (!party.owner) {
       // Roam drops the worker's model from a member's message, so the owner's window sends it.
-      await party.ask("say", { id, text: `${assignment}\n${text}` });
-      await watchRuns();
-      return { done: Promise.resolve() };
+      await party.ask("say", { id, text: `${intro}\n${text}` });
+      return { done: finished(id) };
     }
     await freePage();
     const started = runStarted();
-    const sent = shell.sendPrompt(`${assignment}\n${text}`, {
+    const sent = shell.sendPrompt(`${intro}\n${text}`, {
       harness: desk.harness,
       cwd: state.cwd,
       durableConversationId: id,
-      model: state.activeModel || undefined,
+      model: (assignment(id)?.model ?? teamModel()) || undefined,
       rejectOnFailure: true,
       // These PiG print-mode binaries wait for EOF; they do not speak RPC on stdin.
       interactive: false,
@@ -1715,8 +2035,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     // Stop it and give the intervention its own turn in the same conversation.
     intervening.add(id);
     try {
-      notify("Run stopped · HR intervention sent.");
-      await shell.stopRun(run);
+      // The team waits for the director, and does not put somebody else to work meanwhile.
+      const at = productions().find(({ game }) => working(game).some((w) => w.id === id));
+      const name = desks.find((d) => d.id === id)?.name ?? "Somebody";
+      if (at && party.owner)
+        await producer.hold(at.id, `${name} was bonked. Say “keep going” when they may work again.`);
+      else if (at) await party.ask("hold", { id: at.id });
+      if (await currentRun(id)) await shell.stopRun(run).catch(() => {});
       if (view().activeDurableId !== id) await shell.selectDurableConversation(id);
       // A stopped reply stays in the chat but not in the agent's own session. Quote its end.
       const last = view().messages.at(-1);
@@ -1730,17 +2055,32 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       );
       await done;
       const reply = view().activeDurableId === id ? view().messages.at(-1) : undefined;
-      if (reply?.role === "assistant" && reply.content.trim())
-        scene?.say(
-          id,
-          reply.content
-            .replace(/[*_`#]+/g, "")
-            .trim()
-            .slice(0, 170),
-        );
+      if (reply?.role === "assistant" && reply.content.trim()) speak(id, reply.content);
     } finally {
       intervening.delete(id);
     }
+  }
+  // Who somebody is and runs on: harness, model and clothes.
+  function change(id: string, name: string) {
+    dialog(`Change ${name}`, "Who they are");
+    const picker = castPicker(id, view());
+    const own = assignment(id)?.model ?? "";
+    const model = modelSelect(own);
+    model.prepend(new Option(`Same as the team (${nameOfModel(teamModel())})`, "", true, !own));
+    const row = el("div", "b2-row");
+    row.append(
+      button(
+        "Save",
+        () => {
+          const { harness, look } = picker.value();
+          cast(id, { harness, look, model: model.value || undefined });
+          modal.close();
+          notify(running.has(id) ? `${name} changes with the next task.` : `${name} has changed.`);
+        },
+        "primary",
+      ),
+    );
+    modal.append(picker.element, field("Thinks with", model), row);
   }
   function updateDrawer(state: ShellState) {
     const id = inspected,
@@ -1751,7 +2091,21 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       scene?.syncInput();
       return;
     }
-    const key = JSON.stringify([id, tab, desk.name, desk.role, desk.look, desk.harness]);
+    const report = reports.get(desk.name.toLowerCase());
+    const job = productions()
+      .flatMap(({ game }) => game.crew)
+      .find((w) => w.id === id);
+    const thinks = assignment(id)?.model ?? teamModel();
+    const key = JSON.stringify([
+      id,
+      desk.name,
+      desk.role,
+      desk.look,
+      desk.harness,
+      thinks,
+      report,
+      !!desk.shot,
+    ]);
     const fresh = key !== drawerKey;
     drawerKey = key;
     if (fresh) {
@@ -1762,150 +2116,90 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       who.append(el("h2", "", desk.name), el("small", "", desk.role));
       header.append(avatar(desk), who, button("×", closeDesk, "b2-close"));
       const meta = el("div", "b2-code b2-meta");
-      const tabs = el("div", "b2-row b2-tabs");
-      // The project's files are the owner's to read and commit.
-      for (const mode of party.owner ? (["monitor", "diff"] as const) : (["monitor"] as const)) {
-        const b = button(mode === "monitor" ? "Monitor" : "Git diff", () => {
-          tab = mode;
-          updateDrawer(view());
-        });
-        b.ariaPressed = String(mode === tab);
-        tabs.append(b);
-      }
-      if (party.mayAct)
-        tabs.append(
-          button("Character", () => {
-            dialog("Edit character", desk.name + "  /  Personnel");
-            const picker = castPicker(id, view());
-            modal.append(
-              picker.element,
-              button(
-                "Save character",
-                () => {
-                  picker.save(id);
-                  modal.close();
-                  sync();
-                },
-                "primary",
-              ),
-            );
-          }),
-        );
-      if (party.owner) tabs.append(button("Review", () => openReview(desk)));
-      if (party.mayAct) tabs.append(button("Move", () => reassign(desk)));
-      const body = el("div", "b2-history");
-      const footer = el("div", "b2-compose");
-      if (tab === "monitor") {
-        const input = el("textarea");
-        input.value = drafts.get(id) || "";
-        input.placeholder = `Assign work to ${desk.name}…`;
-        input.rows = 3;
-        input.ariaLabel = "Task";
-        input.oninput = () => drafts.set(id, input.value);
-        const send = button(
-          "Send",
+      const about = el("div", "b2-about");
+      if (job) about.append(el("p", "", job.does));
+      if (desk.shot) about.append(poster(desk.shot, desk.name));
+      if (report) about.append(el("p", "", report.summary));
+      if (report?.question) about.append(el("div", "b2-warning", report.question));
+      if (report?.recordingPath)
+        about.append(button("Watch their last video", () => openGame({ worker: id }, "recording")));
+      const row = el("div", "b2-row b2-tabs");
+      if (party.mayAct) {
+        const stop = button(
+          "Stop",
           async () => {
-            const text = input.value.trim();
-            if (!text) return;
-            input.value = "";
-            drafts.delete(id);
-            try {
-              await dispatch(id, text);
-            } catch (e) {
-              if (!input.value) {
-                input.value = text;
-                drafts.set(id, text);
-              }
-              throw e;
-            }
+            const at = productions().find(({ game }) => working(game).some((w) => w.id === id));
+            if (at) return command("hold", at.id);
+            const run = await currentRun(id);
+            if (run) await shell.stopRun(run);
+            await watchRuns();
           },
-          "primary send",
+          "stop",
         );
-        input.onkeydown = (e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-            e.preventDefault();
-            send.click();
-          }
-        };
-        const row = el("div", "b2-row");
         row.append(
           button("Bonk", () => bonk(id)),
-          button(
-            "Stop run",
-            async () => {
-              const run = await currentRun(id);
-              if (run) await shell.stopRun(run);
-              await watchRuns();
-            },
-            "stop",
-          ),
-          send,
+          stop,
+          button("Change", () => change(id, desk.name)),
+          button("Send away", () => reassign(desk)),
         );
-        footer.append(input, row);
-        footer.hidden = !party.mayAct;
-      } else {
-        const msg = el("input");
-        msg.placeholder = "Commit message";
-        msg.ariaLabel = "Commit message";
-        footer.append(
-          msg,
-          button(
-            "Stage all & commit",
-            async () => {
-              if (msg.value.trim()) {
-                await shell.gitCommit(msg.value.trim(), { stageAll: true });
-                msg.value = "";
-                notify("Workspace committed.");
-              }
-            },
-            "primary",
-          ),
-        );
+        if (job?.part === "maker" || !job)
+          row.append(
+            button("Fire", () => {
+              dialog(`Fire ${desk.name}?`, desk.role);
+              modal.append(
+                el("p", "", "Their work stays in the game."),
+                button(
+                  "Fire them",
+                  async () => {
+                    await party.ask("fire", { id });
+                    modal.close();
+                    closeDesk();
+                    notify(`${desk.name} has left the building.`);
+                  },
+                  "primary",
+                ),
+              );
+            }),
+          );
       }
-      drawer.replaceChildren(header, meta, tabs, body, footer);
+      drawer.replaceChildren(header, meta, about, el("div", "b2-history"), row);
     }
     if (drawer.querySelector(".b2-warning:focus-within")) return;
     const body = drawer.querySelector<HTMLElement>(".b2-history")!;
     const scroll = body.scrollTop,
       follow = fresh || scroll + body.clientHeight >= body.scrollHeight - 25;
-    drawer.querySelector(".b2-meta")!.textContent = [desk.status, harnessName(desk.harness), desk.tokens]
-      .filter(Boolean)
-      .join("   /   ");
+    drawer.querySelector(".b2-meta")!.textContent = [
+      desk.status,
+      nameOf(desk.harness),
+      nameOfModel(thinks),
+    ].join("   /   ");
+    const stop = drawer.querySelector<HTMLButtonElement>(".stop");
+    if (stop) stop.disabled = !running.has(id);
     body.replaceChildren();
     for (const request of state.pendingRequests.filter((r) => r.runId === running.get(id))) {
       const block = el("div", "b2-warning");
-      block.append(
-        el("strong", "", request.toolName || request.kind),
-        el("p", "", request.prompt || request.title || request.toolArgs),
-      );
+      block.append(el("p", "", request.prompt || request.title || "May I go on?"));
       if (request.kind === "approval")
         for (const [choice, title] of [
-          ["once", "Approve once"],
-          ["session", "Session"],
-          ["deny", "Deny"],
-        ] as const) {
+          ["once", "Yes"],
+          ["session", "Yes, and don't ask again"],
+          ["deny", "No"],
+        ] as const)
           block.append(button(title, () => shell.respondApproval(request.id, choice)));
-        }
+      else if (request.kind === "form" || request.kind === "elicitation")
+        block.append(button("Skip this", () => shell.respondForm(request.id, {})));
       else {
-        const form = request.kind === "form" || request.kind === "elicitation";
-        if (!form)
-          for (const option of request.options ?? [])
-            block.append(button(option.label, () => shell.respondClarify(request.id, option.id)));
-        if (form || !request.options?.length || request.allowCustom) {
+        for (const option of request.options ?? [])
+          block.append(button(option.label, () => shell.respondClarify(request.id, option.id)));
+        if (!request.options?.length || request.allowCustom) {
           const answer = el("textarea");
-          answer.placeholder = form ? "Values as a JSON object" : "Your answer";
+          answer.placeholder = "Your answer";
           answer.value = drafts.get(request.id) || "";
           answer.oninput = () => drafts.set(request.id, answer.value);
-          if (form) block.append(el("pre", "", JSON.stringify(request.schema, null, 2)));
           block.append(
             answer,
             button("Answer", async () => {
-              if (form) {
-                const values: unknown = JSON.parse(answer.value);
-                if (!values || typeof values !== "object" || Array.isArray(values))
-                  throw new Error("Enter a JSON object.");
-                await shell.respondForm(request.id, { ...values });
-              } else await shell.respondClarify(request.id, answer.value);
+              await shell.respondClarify(request.id, answer.value);
               drafts.delete(request.id);
             }),
           );
@@ -1913,274 +2207,64 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       }
       body.append(block);
     }
-    if (tab === "diff") {
-      body.append(el("pre", "", state.gitDiff || "No workspace diff available."));
-      return;
-    }
-    drawer.querySelector<HTMLButtonElement>(".stop")!.disabled = !running.has(id);
-    drawer.querySelector(".send")!.textContent = running.has(id) ? "Send after run" : "Send to desk";
-    const report = reports.get(desk.name.toLowerCase());
-    if (report)
-      body.append(
-        el("small", "b2-code", `${report.status}  ${report.updatedAt || ""}`),
-        el("p", "", report.summary),
-      );
-    if (report?.question) body.append(el("div", "b2-warning", report.question));
-    const reply = state.messages.findLast(
-      (m) => m.role === "assistant" && m.content && !m.streaming && !m.error,
-    );
-    if (reply && "speechSynthesis" in window)
-      body.append(
-        button("Read latest reply", () => {
-          const voice = window.speechSynthesis
-            .getVoices()
-            .find((v) => v.localService && v.lang.startsWith(navigator.language.slice(0, 2)));
-          if (!voice) throw new Error("No local system voice available.");
-          hush();
-          const utterance = new SpeechSynthesisUtterance(reply.content);
-          speaking = utterance;
-          utterance.voice = voice;
-          utterance.onend = () => {
-            if (speaking === utterance) speaking = undefined;
-          };
-          window.speechSynthesis.speak(utterance);
-        }),
-        button("Stop reading", hush),
-      );
-    if (!state.messages.length) body.append(el("p", "b2-empty", "Ready for the first assignment."));
     for (const m of state.messages.slice(-18)) {
+      const parts = m.parts?.flatMap((part) => (part.kind === "text" ? [part.text.trim()] : [])).join("\n\n");
+      const said = plainly(m.role, m.error || parts || m.content);
+      const done = deeds(m.toolCalls ?? []);
+      if (!said && !done) continue;
       const section = el("section");
-      section.append(
-        el(
-          "b",
-          "b2-code",
-          [
-            m.role,
-            m.durationMs != null ? `${(m.durationMs / 1000).toFixed(1)}s` : "",
-            m.cost ? `$${m.cost.toFixed(4)}` : "",
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        ),
-      );
-      if (m.content || m.error) {
-        // Text before and after a tool call is separate; content joins it without a break.
-        const said = m.parts
-          ?.flatMap((part) => (part.kind === "text" ? [part.text.trim()] : []))
-          .join("\n\n");
-        const text = m.error || said || m.content;
-        section.append(el("p", "", text));
-        if (/\/providers\.md|\/models\.md \(exit status 1\)|No models available|No API key/.test(text)) {
-          section.append(el("div", "b2-warning", "No model was ready. Connect one under Settings, Models."));
-        }
-      }
-      for (const t of m.toolCalls || [])
-        section.append(el("pre", "", `${t.name}  ${t.status || ""}\n${t.output || ""}`));
+      section.append(el("b", "b2-code", m.role === "user" ? party.name : desk.name));
+      if (said) section.append(el("p", "", said));
+      if (done) section.append(el("small", "", done));
+      if (/No models available|No API key/.test(said))
+        section.append(
+          el("div", "b2-warning", "No AI account was ready. Connect one under Settings, AI accounts."),
+        );
       body.append(section);
     }
+    if (!body.childElementCount)
+      body.append(
+        el("p", "b2-empty", running.has(id) ? "Busy with the game." : "Hold V and say what you want."),
+      );
     body.scrollTop = follow ? body.scrollHeight : scroll;
   }
-  function hire(harness?: string) {
-    const state = view();
-    dialog("Hire a worker", "Personnel   /   New desk");
-    const name = el("input"),
-      role = el("input"),
-      task = el("textarea");
-    name.placeholder = "Name";
-    role.placeholder = "Assignment";
-    task.rows = 2;
-    task.placeholder = "Optional first task";
-    const fields = el("div", "b2-fields");
-    fields.append(field("Name", name), field("Role", role));
-    name.value = freshNames(1, takenNames())[0];
-    const picker = castPicker(null, state, harness, randomOutfits(1)[0]);
-    const model = modelSelect(state);
-    const roomSelect = el("select");
-    roomSelect.add(new Option("Main office  ·  Unassigned pool", ""));
-    for (const room of directory.entries)
-      roomSelect.add(new Option(`${room.kind}  /  ${room.name}`, room.id));
-    roomSelect.value = directory.current()?.id ?? "";
-    const assign = button(
-      "Assign cubicle",
-      async () => {
-        if (!name.value.trim()) {
-          name.focus();
-          return;
-        }
-        const person = name.value.trim(),
-          job = role.value.trim() || "Studio engineer";
-        if (!model.value) throw new Error(noModel());
-        if (
-          state.durableConversations.some(
-            (c) =>
-              !c.archived &&
-              c.cwd === state.cwd &&
-              reportFile((c.title || "").split(/ [—-] /)[0]) === reportFile(person),
-          )
-        )
-          throw new Error("Use a different desk name for this project so reports stay separate.");
-        const id = String(
-          await party.ask("hire", {
-            name: person,
-            role: job,
-            model: model.value,
-            room: roomSelect.value,
-            ...picker.value(),
-          }),
-        );
-        if (!party.owner) await shell.refreshDurableConversations();
-        const targetRoom = directory.entries.find((r) => r.id === roomSelect.value);
-        modal.close();
-        if ((targetRoom?.id ?? "") !== (directory.active || "")) await enterRoom(targetRoom);
-        await inspect(id);
-        if (task.value.trim()) await dispatch(id, task.value.trim());
-      },
-      "primary",
-    );
-    const place = el("div", "b2-fields");
-    place.append(field("Model", model), field("Home room", roomSelect));
-    modal.append(fields, picker.element, place, field("Directive", task), assign);
-    name.focus();
-  }
-  function meeting() {
-    dialog("Conference room", "02   /   Team meeting");
-    closeDesk();
-    if (!desks.length) {
-      modal.append(
-        el("p", "", "Assign a desk before calling a meeting."),
-        button("Hire worker", () => hire(), "primary"),
-      );
-      return;
-    }
-    modal.append(el("p", "", "Invite up to four workers. Select a directive to send."));
-    const selected = new Set(desks.slice(0, 4).map((d) => d.id)),
-      people = el("div", "b2-people");
-    for (const d of desks) {
-      const chip = button(
+  function newGame() {
+    dialog("What do we make?", "New game");
+    modal.append(
+      el(
+        "p",
         "",
-        () => {
-          if (selected.has(d.id)) selected.delete(d.id);
-          else if (selected.size < 4) selected.add(d.id);
-          chip.ariaPressed = String(selected.has(d.id));
-        },
-        "b2-person",
-      );
-      chip.ariaPressed = String(selected.has(d.id));
-      const info = el("span");
-      info.append(el("strong", "", d.name), el("small", "", d.role));
-      chip.append(avatar(d), info);
-      people.append(chip);
-    }
-    const row = el("div", "b2-row");
-    for (const [label, text] of Object.entries(meetings))
-      row.append(
-        button(label, async () => {
-          if (!selected.size) return;
-          modal.close();
-          for (const id of selected) {
-            if (signal.aborted) return;
-            await dispatch(id, `[Conference room · ${label}] ${text}`);
-          }
-          notify(`${label} · ${selected.size} workers`);
-        }),
-      );
-    modal.append(people, row);
-  }
-  function portal(path?: string) {
-    const state = view();
-    dialog("Project portals", "01   /   Launch & switch");
-    closeDesk();
-    const [current, ...others]: Portal[] = portals(state);
-    if (!party.owner) {
-      for (const { id, game } of productions())
-        modal.append(button(`${game.title}   ·   ${progress(id)}`, () => gamePanel(id), "primary"));
-      for (const p of others.filter((p) => !production(p.path)))
-        modal.append(
-          button(p.label + "  →", () => enterRoom(directory.entries.find((r) => r.id === p.path))),
-        );
-      if (modal.children.length < 3) modal.append(el("p", "", "No games yet. Press N to greenlight one."));
-      return;
-    }
-    const plan = directory.current();
-    const link = playable(plan?.play || deskReports().find((r) => r.playtestUrl)?.playtestUrl || "");
-    function addPlay(url: string) {
-      const a = el("a", "b2-play", "Playtest  ↗");
-      a.href = url;
-      a.target = "_blank";
-      a.rel = "noopener noreferrer";
-      modal.querySelector(".b2-play")?.remove();
-      modal.insertBefore(a, modal.children[2] ?? null);
-    }
-    if (link) addPlay(link);
-    const folder = el("input");
-    folder.value = productions().at(-1)?.game.folder ?? "dist";
-    folder.placeholder = "Published subfolder";
-    modal.append(
-      el("p", "", "Serve a published subfolder for 30 minutes. Use Review at a desk to capture this game."),
-    );
-    modal.append(
-      field("Web game folder", folder),
-      button("Start local playtest", async () => {
-        if (!/^[\w-]+(?:\/[\w-]+)*$/.test(folder.value))
-          throw new Error("Enter a relative folder such as dist or games/demo.");
-        const result = await shell.runShellCommand(`.lumon/bin/studio-play ${folder.value}`, {
-          cwd: state.cwd,
-        });
-        const url = playable(result.output.trim());
-        if (result.exitCode || !url) throw new Error(result.output || "Could not start the build");
-        if (plan) {
-          directory.put({ ...plan, play: url });
-        }
-        addPlay(url);
-      }),
-    );
-    const cmd = el("input");
-    cmd.placeholder = "Launch command";
-    cmd.value = current.command || "";
-    const out = el("pre");
-    out.hidden = true;
-    const row = el("div", "b2-row");
-    row.append(
-      button(
-        "Run command",
-        async () => {
-          if (!cmd.value.trim()) {
-            cmd.focus();
-            return;
-          }
-          out.hidden = false;
-          out.textContent = "Running…";
-          try {
-            const r = await shell.runShellCommand(cmd.value, { cwd: state.cwd });
-            out.textContent = `Exit ${r.exitCode}\n${r.output}`;
-          } catch (e) {
-            out.textContent = String(e);
-          }
-        },
-        "primary",
+        "Say it like you would to a friend. The floor manager gives it a name and hires the right people.",
       ),
-      button("Open terminal", async () => {
-        const t = await shell.openTerminal({ cwd: state.cwd, cols: 100, rows: 28 });
-        notify(`Terminal opened · ${t.id}`);
-      }),
+      ...ask("A game where pigs fight zombies on roller skates…", "Make it", (text) =>
+        order(`New game idea: ${text}`),
+      ),
     );
-    modal.append(field(current.label, cmd), row, out);
-    if (others.length) modal.append(el("span", "b2-code", "Other studios"));
-    for (const p of others)
-      modal.append(
-        button(
-          p.label + "  →",
-          async () => {
-            const other = directory.entries.find((r) => r.id === p.path);
-            if (other) return enterRoom(other);
-            await shell.selectProject(p.path);
-            modal.close();
-            scene?.jump("spawn");
-            await refresh();
-          },
-          p.path === path ? "primary" : "",
-        ),
-      );
+    if (party.owner) modal.append(thinksWith());
+    modal.querySelector("textarea")?.focus();
+  }
+  // The one choice about models that matters to a director: what the teams think with.
+  function thinksWith() {
+    const model = modelSelect(teamModel());
+    model.onchange = () => store.set("model", model.value);
+    return field("New teams think with", model);
+  }
+  function hire() {
+    const here = directory.current();
+    dialog("Who do we need?", here ? here.name : "Main office");
+    const agents = harnessSelect(
+      view().harnesses.filter((h) => h.available !== false && !talksOnly(h.id)),
+      "",
+    );
+    agents.prepend(new Option("Whoever is best", "", true, true));
+    modal.append(
+      ...ask("Somebody who makes huge boss fights…", "Hire", (text) => {
+        const on = agents.value ? ` Put them on the agent "${nameOf(agents.value)}".` : "";
+        return order(`Hire one new person${here ? "" : " without a game"}: ${text}.${on}`);
+      }),
+      field("Runs on", agents),
+    );
+    modal.querySelector("textarea")?.focus();
   }
   function syncGear() {
     batButton.ariaPressed = String(gear === "bat");
@@ -2192,14 +2276,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     syncGear();
     notify(
       gear === "hands"
-        ? "Equipment stowed."
+        ? "Hands free again."
         : gear === "bat"
-          ? "Foam bat ready — left click a worker to hit."
-          : "Dart gun ready — left click a worker to fire.",
+          ? "Foam bat ready. Click a worker."
+          : "Dart gun ready. Click a worker.",
     );
   }
   const armory = control("hr", "Armory", "", () => {
-    dialog("HR armory", "B2  /  Equipment");
+    dialog("HR equipment", "B2   /   For emergencies");
     for (const [id, label] of [
       ["hands", "Empty hands  ·  1"],
       ["bat", "Foam bat  ·  B"],
@@ -2213,11 +2297,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       modal.append(b);
     }
     modal.append(
-      el(
-        "p",
-        "",
-        "Click a worker to request an HR intervention on their active run. Press E to inspect without intervening.",
-      ),
+      el("p", "", "Click a worker to hit them. It stops what they are doing and makes them explain."),
     );
   });
   const batButton = control("bat", "Bat", "B", () => arm("bat"));
@@ -2231,50 +2311,40 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     closeDesk();
     scene?.jump("spawn");
   });
-  const recruit = control("hire", "Hire worker", "H", () => hire());
+  const recruit = control("hire", "Hire", "H", () => hire());
   const greenlight = control("game", "New game", "N", newGame);
   greenlight.className = "primary";
-  const meet = control("meeting", "Meeting", "M", meeting),
-    play = control("portal", "Projects", "P", () => portal());
-  actions.append(walk, home, recruit, greenlight);
-  dock.append(meet, play, batButton, gunButton);
-  const hint = el("div", "b2-hint", "WASD   Move      Click   Look      E   Inspect");
+  const wall = control("games", "Games", "P", games);
+  actions.append(walk, home, wall, recruit, greenlight);
+  dock.append(batButton, gunButton);
+  const hint = el("div", "b2-hint");
   container.append(hint);
   function interact(t: Target, armed: boolean) {
-    if (t.kind === "meeting") meeting();
+    const plan = directory.current();
+    if (t.kind === "meeting") plan && production(plan.id) ? gamePanel(plan.id) : games();
     else if (t.kind === "armory") armory.click();
     else if (armed) void bonk(t.id).catch(error);
     else if (t.kind === "portal") {
-      const plan = directory.current();
       // The wall screen of a game room starts its game.
-      if (plan && production(plan.id) && (t.id === plan.id || t.id === plan.cwd)) {
-        if (built(plan.id)) void playGame(plan.id).catch(error);
-        else gamePanel(plan.id);
-        return;
-      }
-      const url = plan && plan.id === t.id ? playable(plan.play) : undefined;
-      if (url) window.open(url, "_blank", "noopener,noreferrer");
-      else portal(t.id);
-    } else if (t.id.startsWith("seat:")) {
-      hire(
-        (wings.find((w) => w.id === directory.active) ?? wings[0]).seats.find((d) => d.id === t.id)
-          ?.harness || undefined,
-      );
-    } else void inspect(t.id).catch(error);
+      if (!production(t.id)) games();
+      else if (t.id !== plan?.id) void enterRoom(directory.entries.find((r) => r.id === t.id));
+      else if (built(t.id)) void openGame({ id: t.id }, "game").catch(error);
+      else gamePanel(t.id);
+    } else if (t.id.startsWith("seat:")) hire();
+    else void inspect(t.id).catch(error);
   }
   const shortcuts: Record<string, HTMLButtonElement> = {
     KeyH: recruit,
     KeyN: greenlight,
-    KeyM: meet,
-    KeyP: play,
-    KeyR: chooseRoom,
+    KeyP: wall,
+    KeyR: wall,
   };
   // Intercept Escape before native <dialog> closes and leaks the key to scene.ts.
   window.addEventListener(
     "keydown",
     (e) => {
       if (e.code !== "Escape" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (container.querySelector(".b2-dict-pop")) return;
+      if (voice.state === "listening") voice.stop();
       if (modal.open) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2289,13 +2359,43 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     },
     { signal, capture: true },
   );
+  const typing = (e: KeyboardEvent) =>
+    e.target instanceof HTMLElement && !!e.target.closest("input,textarea,select,[contenteditable=true]");
+  // Hold V to talk, or tap it and stop when you are done. Works at a desk and in a dialog too.
+  let pressed = 0;
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.code !== "KeyV" || e.metaKey || e.ctrlKey || e.altKey || typing(e) || !party.mayAct) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      pressed = performance.now();
+      void talk(() => pressed > 0).catch(error);
+    },
+    { signal },
+  );
+  window.addEventListener(
+    "keyup",
+    (e) => {
+      if (e.code !== "KeyV" || !pressed) return;
+      const long = performance.now() - pressed > 400;
+      pressed = 0;
+      if (long) voice.stop();
+    },
+    { signal },
+  );
+  window.addEventListener("blur", () => (pressed = 0), { signal });
   window.addEventListener(
     "keydown",
     (e) => {
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || modal.open) return;
-      if (!drawer.hidden || selecting) return;
-      if (e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable=true]"))
+      if (typing(e)) return;
+      if (e.code === "Enter" && e.target instanceof HTMLButtonElement === false && party.mayAct) {
+        e.preventDefault();
+        say.focus();
         return;
+      }
+      if (!drawer.hidden || selecting) return;
       if (e.code === "KeyG" || e.code === "KeyB" || e.code === "Digit1") {
         arm(e.code === "KeyG" ? "gun" : e.code === "KeyB" ? "bat" : "hands");
         return;
@@ -2323,8 +2423,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       (wings.find((w) => w.id === directory.active) ?? wings[0]).seats.some(
         (d) => d.id === id && d.status === "Available",
       ),
-    hover: (text) => (target.textContent = text),
-    paused: () => modal.open || !drawer.hidden || selecting,
+    hover(text, id) {
+      target.textContent = text;
+      looking = id;
+      showListener();
+    },
+    paused: () => modal.open || !drawer.hidden || selecting || document.activeElement === say,
     crossed(id) {
       directory.enter(id);
       sync();
@@ -2338,14 +2442,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       const t = transit.get(id);
       transit.delete(id);
       showTraffic();
-      if (t) notify(`${t.name} seated · ${t.destination} / ${t.number}`);
+      if (t) notify(`${t.name} arrived in ${t.destination}.`);
       queueMicrotask(sync);
     },
     locked: (on) => {
       walk.ariaPressed = String(on);
       hint.textContent = on
-        ? "WASD Move  ·  Q/F Turn  ·  E Inspect  ·  Esc Free mouse"
-        : "WASD Move  ·  Click Look  ·  E Inspect";
+        ? "Hold V  Talk   ·   Enter  Type   ·   WASD  Walk   ·   E  Look at a desk   ·   Esc  Free the mouse"
+        : "Hold V  Talk   ·   Enter  Type   ·   Click the floor to look around";
     },
   })
     .then((value) => {
@@ -2392,8 +2496,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (!document.hidden) void refresh();
   }, 15000);
   return () => {
-    hush();
-    reviewSession?.abort();
+    voice.hush();
+    voice.close();
     lifetime.abort();
     party.stop();
     clock?.terminate();

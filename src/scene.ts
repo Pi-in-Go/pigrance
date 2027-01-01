@@ -12,7 +12,6 @@ export type Target = { kind: "desk" | "meeting" | "portal" | "armory"; id: strin
 export interface Portal {
   path: string;
   label: string;
-  command?: string;
   // For a game: what the wall screen says and shows.
   action?: string;
   shot?: ImageBitmap;
@@ -94,7 +93,8 @@ export async function createScene(
     interact: (target: Target, hit: boolean) => void;
     // Whether somebody sits there who can be hit.
     seated: (id: string) => boolean;
-    hover: (text: string) => void;
+    // What the middle of the view is on, and the worker when it is one.
+    hover: (text: string, worker: string) => void;
     locked: (active: boolean) => void;
     paused: () => boolean;
     crossed: (id: string) => void;
@@ -169,12 +169,12 @@ export async function createScene(
         c.fillStyle = "#d5e8cd";
         if (!shot) {
           c.font = "30px monospace";
-          c.fillText(`PROJECT   /   0${i + 1}`, 78, 106);
+          c.fillText(`GAME   /   0${i + 1}`, 78, 106);
         }
         c.font = "64px Georgia";
         c.fillText(label, 78, shot ? 470 : 272, 860);
         c.font = "32px sans-serif";
-        c.fillText(action || (i ? "Enter studio   →" : "Launch prototype   →"), 78, shot ? 530 : 460, 860);
+        c.fillText(action || "Walk in   →", 78, shot ? 530 : 460, 860);
       });
       print(T, screens, x, 1.73, 9.8, 3.27, 1.84, map, Math.PI);
       hit(screens, { kind: "portal", id: path, label }, x, 1.73, 9.8, 3.27, 1.84, 0.05);
@@ -648,6 +648,7 @@ export async function createScene(
   );
   let time = performance.now(),
     label = "",
+    focus = "",
     frame = 0;
   function draw(now: number) {
     const dt = Math.min(0.05, (now - time) / 1000);
@@ -697,9 +698,11 @@ export async function createScene(
     renderer.render(room, camera);
     const seen = lookActive ? pick() : undefined;
     const text = seen ? (inReach(seen) ? "Click  Punch   ·   " : "") + `E   ${seen.label}` : "";
-    if (text !== label) {
+    const worker = seen?.kind === "desk" && !seen.id.startsWith("seat:") ? seen.id : "";
+    if (text !== label || worker !== focus) {
       label = text;
-      callbacks.hover(text);
+      focus = worker;
+      callbacks.hover(text, worker);
     }
   }
   function say(id: string, line: string) {

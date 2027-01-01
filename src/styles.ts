@@ -15,22 +15,16 @@ export const LUMON_CSS = `
 .b2 button[aria-pressed=true]{background:#dce9df;color:#123a33}
 .b2 button svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .b2 kbd {display:inline-block;padding:2px 4px;min-width:18px;font:10px/1.2 ui-monospace,monospace;color:inherit;border:1px solid currentColor;opacity:.55;border-radius:3px;background:transparent;box-shadow:none}
-.b2-header {height:52px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 22px;border-bottom:1px solid var(--line)}
+.b2-header {height:52px;display:flex;align-items:center;gap:4px;padding:0 22px;border-bottom:1px solid var(--line)}
 .b2-header button {border:0;min-height:30px;color:var(--muted)}
-.b2-header>button {justify-self:end;font-size:12px}
-.b2-header nav {display:flex;gap:4px;align-items:center}
-.b2-header nav button[aria-pressed=true]{background:#e1e9dd;color:var(--ink)}
-.b2-brand {display:flex;align-items:center;gap:8px;color:var(--ink);--text:#163c36;--accent:#206055}
-.b2-grid,.b2-floor {width:100%;height:calc(100dvh - 52px);overflow:hidden}
-.b2-grid {display:grid;grid-template-columns:min(260px,28vw) minmax(0,1fr)}
-.b2-grid>aside,.b2-grid>main {min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-.b2-grid>aside {overflow-y:auto;background:var(--bg-elev);border-right:1px solid var(--border)}
+.b2-brand {display:flex;align-items:center;gap:8px;margin-right:auto;color:var(--ink);--text:#163c36;--accent:#206055}
+.b2-floor {width:100%;height:calc(100dvh - 52px);overflow:hidden}
 .b2-floor {position:relative;isolation:isolate;background:#d1d9c9;container-type:inline-size}
 .b2-canvas {display:block;width:100%;height:100%;cursor:default;touch-action:none;outline:none}
 .b2-canvas:not(.b2-look) ~ :is(.b2-reticle,.b2-target) {display:none}
 .b2-floor:has(.b2-canvas.b2-look) {cursor:none}
 .b2-floor:has(.b2-canvas.b2-look) .b2-canvas {cursor:none}
-.b2-floor:has(.b2-canvas.b2-look) :is(.b2-actions,.b2-dock,.b2-directory,.b2-location,.b2-target){pointer-events:none}
+.b2-floor:has(.b2-canvas.b2-look) :is(.b2-actions,.b2-dock,.b2-directory,.b2-location,.b2-bar,.b2-target){pointer-events:none}
 .b2-location,.b2-actions,.b2-dock,.b2-directory,.b2-hint,.b2-reticle,.b2-target,.b2-toast,.b2-failure {position:absolute;align-items:center;display:flex}
 .b2-location,.b2-actions,.b2-directory,.b2-dock {background:#faf9f2f5;box-shadow:var(--shadow);border:1px solid #fffefa99;border-radius:8px;padding:5px;gap:3px}
 .b2-location {top:20px;left:22px;padding:6px 14px 6px 6px;gap:12px;max-width:46%}
@@ -40,11 +34,24 @@ export const LUMON_CSS = `
 .b2-actions {top:20px;right:22px}
 .b2-actions button,.b2-dock button,.b2-directory button,.b2-tabs button {border:none}
 .b2-actions button:nth-child(2) span {display:none}
-.b2-dock {bottom:23px;left:50%;transform:translateX(-50%);padding:7px;gap:6px}
+.b2-dock {bottom:23px;right:22px;padding:7px;gap:6px}
 .b2-dock button {min-height:38px;padding:8px 14px}
 .b2-dock button[aria-pressed=true] {background:#f4dfbb;color:#854412}
-.b2-hint {bottom:37px;right:22px;white-space:pre;font:11px ui-monospace,monospace;color:#fffef1;text-shadow:0 1px 3px #0a342c;background:#123931b8;border-radius:4px;padding:6px 9px;pointer-events:none}
-.b2-directory {left:22px;bottom:23px;max-width:calc(50% - 292px);overflow:auto;scrollbar-width:thin}
+.b2-hint {bottom:9px;left:50%;transform:translateX(-50%);white-space:pre;font:11px ui-monospace,monospace;color:#fffef1;text-shadow:0 1px 3px #0a342c;background:#123931b8;border-radius:4px;padding:3px 9px;pointer-events:none}
+.b2-bar {position:absolute;z-index:3;left:50%;bottom:42px;transform:translateX(-50%);width:min(540px,42%);display:grid;gap:8px}
+.b2-bar .b2-row {flex-wrap:nowrap;padding:6px;border-radius:12px;background:#faf9f2f5;box-shadow:var(--shadow);border:1px solid #fffefa99}
+.b2-bar input {border:0;background:transparent;font-size:15px;min-width:0}
+.b2 .b2-bar input:focus {outline:none}
+.b2-bar .b2-row:focus-within {outline:2px solid #378178}
+.b2 button.b2-mic {flex:none;height:40px;padding:0 12px;border:0;border-radius:8px;background:var(--ink);color:#fffef2}
+.b2 button.b2-mic:hover:not(:disabled) {background:var(--teal);color:#fffef2}
+.b2 button.b2-mic[data-state=listening] {background:#b23b2c;box-shadow:0 0 0 calc(3px + 14px*var(--level,0)) #b23b2c44}
+.b2 button.b2-mic:is([data-state=starting],[data-state=thinking]) {opacity:.6}
+.b2 button.b2-icon {flex:none;border:0;padding:0;width:36px}
+.b2-caption {justify-self:center;max-width:100%;max-height:30vh;overflow:auto;padding:10px 15px;border-radius:10px;background:#103b32f0;color:#fffef2;box-shadow:var(--shadow);font-size:15px;text-align:center}
+.b2-caption .b2-you-said {color:#b9d6c4;font-size:13px}
+.b2-caption .b2-you-said + p {margin-top:4px}
+.b2-directory {left:22px;bottom:23px;max-width:calc(29% - 34px);overflow:auto;scrollbar-width:thin}
 .b2-transfers {position:absolute;left:22px;top:84px;max-width:calc(50% - 80px);max-height:38%;overflow:auto;display:grid;gap:6px}
 .b2-transfers .b2-row {border-radius:6px;background:#faf9f2f5;box-shadow:var(--shadow);padding:6px 8px 6px 13px;flex-wrap:nowrap;justify-content:space-between;font-size:13px}
 .b2-transfers span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -95,13 +102,12 @@ export const LUMON_CSS = `
 .b2-profile h2 {font-size:25px}
 .b2-profile small {font-size:13px;white-space:normal;overflow-wrap:anywhere}
 .b2-tabs {border-block:1px solid var(--line);padding:7px 0;gap:4px}
-.b2-tabs button:last-child,.b2-compose .primary {margin-left:auto}
+.b2-tabs button:last-child {margin-left:auto}
 .b2-history {flex:1;overflow:auto;min-height:60px;font-size:13px;scrollbar-width:thin}
 .b2-history section {margin:0 0 12px}
 .b2-empty {text-align:center;padding:32px 0;color:var(--muted)}
 .b2-warning {padding:10px;border-radius:4px;margin-bottom:12px}
 .b2 pre {margin:6px 0;padding:10px;background:#e7ece3;color:var(--ink);font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;max-height:36vh}
-.b2-compose {display:grid;gap:10px}
 .b2 .b2-stage{min-height:30px;padding:5px 11px;font-size:12px;background:#dcebe0;border:0}
 .b2 .b2-stage[data-status=paused]{background:#f6e8c8}
 .b2 .b2-stage[data-status=ready]{background:var(--ink);color:#fffef2}
@@ -139,13 +145,28 @@ export const LUMON_CSS = `
 .b2 .b2-rooms span{padding:0;border:0}
 .b2-rooms-list{display:grid;gap:8px;overflow:auto;max-height:29vh;flex:none}
 .b2 .b2-rooms-list button {justify-content:flex-start;white-space:normal;text-align:left;overflow-wrap:anywhere}
-.b2 .b2-modal.b2-wide[open]{width:min(800px,94vw)}
+.b2-modal:has(.b2-games)[open] {width:min(860px,94vw)}
+.b2-modal:has(.b2-settings)[open] {width:min(640px,94vw)}
+.b2-games {display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;overflow:auto;max-height:60vh}
+.b2-game {display:grid;gap:6px;align-content:start;min-width:0}
+.b2-game strong {font-size:15px;overflow-wrap:anywhere}
+.b2-poster {display:block;width:100%;aspect-ratio:16/9;border-radius:6px;background:#123b33}
+.b2-team {display:grid;gap:6px;overflow:auto;max-height:34vh}
+.b2 .b2-team small {white-space:normal}
+.b2-ask {justify-content:space-between}
+.b2-about {display:grid;gap:8px;max-height:45%;overflow:auto;flex:none;font-size:13px}
+.b2-list .b2-row[data-asked=true] {background:#dcebe0;border-radius:6px;padding:8px}
+.b2-list .b2-row {flex-wrap:nowrap}
+.b2-list .b2-row>span {flex:1}
+.b2-list .b2-row>a {flex:none;font-size:13px}
+.b2 .b2-state {color:#7a4b12}
+.b2-settings progress {width:100%;accent-color:var(--teal)}
 .b2 .b2-tabs button{font-size:12px;padding-inline:8px}
 .b2-play {background:var(--ink);color:var(--paper);padding:10px;text-align:center;border-radius:4px}
 .b2-warning{overflow-wrap:anywhere}
 .b2 .b2-modal[open]>* {flex-shrink:0}
-@container (max-width:1190px){.b2-hint{display:none}.b2-dock{left:auto;right:22px;transform:none}.b2-directory{max-width:calc(100% - 590px)}}
-@container (max-width:910px){.b2-dock button kbd{display:none}.b2-directory{max-width:calc(100% - 480px)}.b2-transfers{max-width:calc(100% - 44px)}}
-@container (max-width:770px){.b2 button kbd,.b2-location span,.b2-actions button:not(.primary) span,.b2-dock button span{display:none}.b2-directory{max-width:calc(100% - 235px)}.b2-dock button{padding:5px 10px}.b2-location,.b2-directory{left:10px}.b2-actions,.b2-dock{right:10px}.b2-location{max-width:40%}}
-@media(max-width:640px){.b2-header{padding:0 6px;display:flex;justify-content:space-between}.b2-header button{font-size:11px;padding:5px}.b2-brand{max-width:32px;overflow:hidden}.b2-modal[open]{padding:14px;gap:10px}.b2-profile{gap:7px}.b2-header nav{gap:0}.b2-drawer{padding:12px}.b2-tabs button{padding:6px}}
+@container (max-width:1190px){.b2-actions button:not(.primary) span{display:none}}
+@container (max-width:1000px){.b2-hint,.b2-location>span{display:none}.b2-bar{bottom:86px;width:min(540px,calc(100% - 24px))}.b2-directory{max-width:calc(100% - 200px)}.b2-drawer{bottom:150px}.b2-dock button :is(span,kbd){display:none}}
+@container (max-width:770px){.b2 button kbd,.b2-location>span,.b2-actions button span{display:none}.b2-location,.b2-directory{left:10px}.b2-actions,.b2-dock{right:10px}.b2-location{max-width:46%}.b2-transfers{max-width:calc(100% - 44px)}}
+@media(max-width:640px){.b2-header{padding:0 8px}.b2-modal[open]{padding:14px;gap:10px}.b2-profile{gap:7px}.b2-drawer{padding:12px}.b2-tabs button{padding:6px}}
 `;

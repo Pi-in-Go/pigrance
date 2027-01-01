@@ -110,7 +110,7 @@ export function parsePerson(value: unknown): Look | undefined {
   if (outfit && value && typeof value === "object" && "coat" in value && isCoat(value.coat))
     return { coat: value.coat, style: "Bowler", ...outfit };
 }
-export function assignment(id: string): { harness: string; outfit?: Outfit } | undefined {
+export function assignment(id: string): { harness: string; outfit?: Outfit; model?: string } | undefined {
   const record = store.get("cast:" + id);
   if (
     record &&
@@ -119,10 +119,16 @@ export function assignment(id: string): { harness: string; outfit?: Outfit } | u
     typeof record.harness === "string" &&
     record.harness
   )
-    return { harness: record.harness, outfit: "look" in record ? parseOutfit(record.look) : undefined };
+    return {
+      harness: record.harness,
+      outfit: "look" in record ? parseOutfit(record.look) : undefined,
+      model: "model" in record && typeof record.model === "string" ? record.model : undefined,
+    };
 }
-export function cast(id: string, harness: string, look?: Outfit) {
-  store.set("cast:" + id, { harness, look });
+// Who somebody is. What is not given stays as it was.
+export function cast(id: string, next: { harness?: string; look?: Outfit; model?: string }) {
+  const now = assignment(id);
+  store.set("cast:" + id, { harness: now?.harness, look: now?.outfit, model: now?.model, ...next });
 }
 export function preferred(state: ShellState) {
   const installed = state.harnesses.filter((h) => h.available !== false);
@@ -193,7 +199,7 @@ export function castPicker(id: string | null, state: ShellState, initial?: strin
   };
   label.append(glasses, "Eyeglasses");
   element.append(
-    make("span", "b2-code", "Harness"),
+    make("span", "b2-code", "Agent"),
     heads,
     nature,
     make("span", "b2-code", "Suit"),
@@ -219,7 +225,7 @@ export function castPicker(id: string | null, state: ShellState, initial?: strin
   return {
     element,
     value: () => ({ harness, look: outfit }),
-    save: (deskId: string) => cast(deskId, harness, outfit),
+    save: (deskId: string) => cast(deskId, { harness, look: outfit }),
   };
 }
 

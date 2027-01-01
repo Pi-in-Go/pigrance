@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { basename, dirname, extname, join } from "node:path";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { AUTH_REQUIRED, connect, modelName, models } from "./lib/acp.mjs";
-import { agents, launch, signIn } from "./lib/crew.mjs";
+import { agents, launch, mcpFor, signIn } from "./lib/crew.mjs";
 import { state } from "./lib/state.mjs";
 
 // Roam shows the last line said here as the reason a worker failed.
@@ -173,13 +173,14 @@ const record = key && join(state, "sessions", key + ".json");
 async function open() {
   const { agentCapabilities: can = {} } = await acp.initialize();
   const said = path ? await transcript(path) : [];
+  const mcpServers = await mcpFor(can.mcpCapabilities);
   const asked = said.filter((s) => s.role === "user").length;
   const last = record && JSON.parse(await readFile(record, "utf8").catch(() => "null"));
   let session,
     missed = said;
   if (last?.cwd === cwd && last.asked <= asked && (can.sessionCapabilities?.resume || can.loadSession)) {
     const method = can.sessionCapabilities?.resume ? "session/resume" : "session/load";
-    session = await acp.request(method, { sessionId: last.sessionId, cwd, mcpServers: [] }).catch(() => null);
+    session = await acp.request(method, { sessionId: last.sessionId, cwd, mcpServers }).catch(() => null);
     if (session) {
       sessionId = last.sessionId;
       let seen = 0;
@@ -189,7 +190,7 @@ async function open() {
   }
   const fresh = !session;
   if (fresh) {
-    session = await acp.request("session/new", { cwd, mcpServers: [] });
+    session = await acp.request("session/new", { cwd, mcpServers });
     sessionId = session.sessionId;
   }
   if (record) {

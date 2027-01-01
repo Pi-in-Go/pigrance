@@ -1,6 +1,6 @@
 {
   "name": "@pi-in-go/pigrance",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Pigrance: a walkable 3D game studio in PiG Roam, run by people and PiG agents together"

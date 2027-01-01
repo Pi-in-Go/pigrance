@@ -117,21 +117,12 @@ export function campus(
     group.position.x = wing.x;
     room.add(group);
     mountPedestalGun(T, group);
-    const meeting = { kind: "meeting", label: "Call a meeting", id: "meeting" } as const;
+    const meeting = { kind: "meeting", label: "Look at the team's plan", id: "meeting" } as const;
     const meshes = [
       hit(group, meeting, 7.7, 1.36, 0.15, 4.6, 2.72, 6.1),
       hit(group, meeting, 3.65, 1.55, -6.2 - wing.depth, 1.95, 3.3, 0.15),
       hit(group, { kind: "armory", label: "HR equipment", id: "armory" }, -6.28, 1.4, 0.2, 0.82, 2.8, 2),
-      hit(
-        group,
-        { kind: "portal", label: "Project portals", id: "" },
-        -3.65,
-        1.55,
-        -6.2 - wing.depth,
-        1.95,
-        3.3,
-        0.15,
-      ),
+      hit(group, { kind: "portal", label: "Games", id: "" }, -3.65, 1.55, -6.2 - wing.depth, 1.95, 3.3, 0.15),
     ];
     if (wing.plan) {
       group.add(suite(T, wing.plan, wing.depth));
@@ -140,7 +131,7 @@ export function campus(
           meshes.push(
             hit(
               group,
-              { kind: "portal", id: wing.id, label: `Playtest ${wing.name}` },
+              { kind: "portal", id: wing.id, label: `Play ${wing.name}` },
               s * 4.27,
               1,
               4.77,

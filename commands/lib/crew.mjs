@@ -98,6 +98,45 @@ async function trusted(dir) {
     if (dirname(at) === at) return (await read("settings.json"))?.defaultProjectTrust === "always";
   }
 }
+// The MCP servers PiG has here. What a project brings counts only when it is trusted.
+export async function mcp() {
+  const places = [join(agentDir, "mcp.json"), ...((await trusted(".")) ? [".pig/mcp.json"] : [])];
+  const all = {};
+  for (const path of places) {
+    const { mcpServers = {} } = JSON.parse(await readFile(path, "utf8").catch(() => "{}"));
+    for (const [name, entry] of Object.entries(mcpServers)) {
+      const switches = !entry.command && !entry.url && !entry.type;
+      all[name] = switches ? { ...all[name], ...entry } : entry;
+    }
+  }
+  return Object.entries(all)
+    .filter(([, s]) => (s.command || s.url) && s.enabled !== false)
+    .map(([name, s]) => ({ name, ...s }));
+}
+// The same servers as an agent that speaks ACP takes them. One whose secret only PiG can work out is left out.
+export async function mcpFor({ http } = {}) {
+  const fill = (value) => {
+    if (value.startsWith("!")) throw new Error("PiG runs a command for this");
+    return value.replace(/\$\{(\w+)\}/g, (_, name) => {
+      if (process.env[name] === undefined) throw new Error(`${name} is not set`);
+      return process.env[name];
+    });
+  };
+  const pairs = (values) =>
+    Object.entries(values ?? {}).map(([name, v]) => ({ name, value: fill(String(v)) }));
+  const out = [];
+  for (const s of await mcp()) {
+    try {
+      if (s.command) {
+        const command = await which(expand(s.command));
+        if (command) out.push({ name: s.name, command, args: (s.args ?? []).map(expand), env: pairs(s.env) });
+      } else if (http) out.push({ type: "http", name: s.name, url: fill(s.url), headers: pairs(s.headers) });
+    } catch {
+      // The agent works without it.
+    }
+  }
+  return out;
+}
 // Piglets are PiG's own way to describe an agent, and can bring code. These are the folders PiG takes them from, then
 // the added ones.
 export async function pigletFolders() {

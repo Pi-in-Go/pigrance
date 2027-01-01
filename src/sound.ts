@@ -45,7 +45,15 @@ function hiss(type: BiquadFilterType, from: number, to: number, length: number, 
   source.stop(at + length + 0.02);
 }
 
+// The one context of the page, for speech too.
+export function audio() {
+  wakeSound();
+  return ctx!;
+}
+
 const sounds = {
+  listen: () => tone("sine", 520, 780, 0.09, 0.12),
+  sent: () => tone("sine", 780, 520, 0.09, 0.1),
   swing: () => hiss("bandpass", 500, 1900, 0.17, 0.5),
   shot() {
     hiss("highpass", 1200, 500, 0.07, 0.45);

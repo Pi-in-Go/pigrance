@@ -1,4 +1,3 @@
-import { reportFile } from "./review";
 import { store } from "./store";
 
 const names =
@@ -21,4 +20,14 @@ export function freshNames(count: number, taken: string[]) {
   for (let n = 2; free.length < count; n++)
     free.push(...names.map((name) => `${name} ${n}`).filter((name) => !used.has(reportFile(name))));
   return Array.from({ length: count }, () => free.splice(Math.floor(Math.random() * free.length), 1)[0]);
+}
+
+// Where a worker's desk reports lie. The same name as in commands/lib/report.mjs.
+export function reportFile(name: string) {
+  const slug = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `.lumon/reports/${slug || "worker"}.json`;
 }

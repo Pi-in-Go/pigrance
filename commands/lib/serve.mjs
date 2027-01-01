@@ -15,6 +15,8 @@ const types = {
   ".mjs": "text/javascript",
   ".json": "application/json",
   ".wasm": "application/wasm",
+  ".glb": "model/gltf-binary",
+  ".gltf": "model/gltf+json",
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".webp": "image/webp",

@@ -1,6 +1,6 @@
 # Pigrance
 
-Severance, in PiG. A walkable 3D game studio for [PiG Roam](https://github.com/Pi-in-Go/PiG) where you, your friends and a floor of PiG agents make games together.
+Severance, in PiG. A walkable 3D game studio for [PiG Roam](https://github.com/Pi-in-Go/PiG). You and your friends are the directors: you say what you want, and a floor of pigs makes the game.
 
 This repository is a PiG Roam plugin. There is nothing to launch: put it in Roam's `plugins` folder and it is there.
 
@@ -14,45 +14,81 @@ git clone git@github.com:Pi-in-Go/pigrance.git ~/.pig-roam/default/plugins/pigra
 
 Then open PiG Roam and press **Pigrance** at the top right. If Roam was open already, let it take the plugin in: press **⌘K**, type `apply`, press Enter, then **Apply changes**.
 
-The first time it asks where your games live, and fetches the game kit in the background. **Settings → Tools** shows what is ready. It uses the accounts, models and harnesses PiG already has on your computer.
+The studio keeps everything in `~/Pigrance` and fetches its game kit in the background. **Settings → Setup** shows what is ready. It uses the accounts, models and harnesses PiG already has on your computer.
 
 - **Update:** `git -C ~/.pig-roam/default/plugins/pigrance pull`, then **Apply changes** in the same way. Nothing restarts, and workers go on working.
 - **Remove:** delete that folder, the `pigrance-…` folders beside it and `~/.local/bin/pigrance-acp`, then **Apply changes**. Your games stay.
 
 ## Make a game
 
-1. Press **N** and describe the game. Five workers with generated names get their own room.
-2. The lead engineer builds a complete playable core. The artist, sound designer and level designer then work at the same time. The QA tester plays it and lists bugs, and the lead fixes them.
-3. The studio plays the game itself: real key presses, judged by the game's own state, then 12 seconds of random keys. A failure goes back to the lead, up to four times. Then it asks you.
-4. Press **O** for the stage, the team, the playtest recording, **Play**, **Stop everyone** and **Resume**. When a game is ready, **Request a change** and the team builds and tests that too.
+Hold **V** and talk, or press **Enter** and type. There is one box for everything, and no commands to learn:
 
-A game takes at least six model runs, and they count against the model you picked. Work already started goes on without a window; the next step needs the owner's studio open.
+| Say something like                                           | What happens                                               |
+| ------------------------------------------------------------ | ---------------------------------------------------------- |
+| "A pig on a skateboard runs from a giant donut"              | The game gets a name, a room and a team made up for it     |
+| "Give the donut a creepy face", "it's too easy"              | The right people do it, now or as soon as it is their turn |
+| "Pearl, how high are your ramps?"                            | You walk to Pearl, and she answers aloud                   |
+| "Hire somebody for weather", "fire the sound guy"            | Somebody comes or goes                                     |
+| "Put Pearl on Codex", "everyone use Sonnet"                  | They work on another agent or model from then on           |
+| "Give them Blender"                                          | The tools page opens, and the owner decides                |
+| "Play it", "show me the last playtest", "stop", "keep going" | That                                                       |
 
-Games are plain web folders in `games/<name>/` of the project folder.
+A floor manager listens: one short call to a small model of the same account. It picks from a fixed list of orders, and the studio checks each one before it does it.
+
+Every team has a lead engineer and a QA tester. The floor manager invents two to five more for each game, such as a ramp designer or a storyteller.
+
+1. The lead builds a first playable version.
+2. The others add their parts at the same time.
+3. QA plays it and lists bugs. The lead puts everything together and fixes them.
+4. The studio plays it itself: real key presses, judged by the game's own state, then 12 seconds of random keys. A failure goes back to the lead, up to four times. Then it asks you.
+
+Games run in a web browser and lie in `~/Pigrance/games/<name>/`. Older games in that folder are on the shelf under **Games**, and get a team when you want something changed.
+
+A new game takes at least five model runs, and every sentence you say takes a small one. They count against the account you picked. Work already started goes on without a window; the next step needs the owner's studio open.
+
+## Voice
+
+Voice runs on the owner's computer, with `pi-speech` from Mario Zechner's [pi-roam-voice](https://github.com/badlogic/pi-roam-voice) (MIT). It hears with Parakeet and speaks with Supertonic. The recording never leaves that computer; the words go to the model like typed ones. **Settings → Voice** downloads it once, 1.2 GB. The voices come with [terms of use](assets/voice-LICENSES.txt).
+
+- Hold **V** while you talk, or tap it and stop talking. It never listens by itself.
+- The PiG Roam app can't use the microphone yet. Press **V** there, and it offers to open the studio in Chrome.
+- The speaker button beside the box turns the voices off.
+
+## Tools
+
+**Settings → Tools** has a short list for making games, each checked by hand: Blender, Godot, Unity, Unreal Engine and Roblox Studio. It says when the program itself is missing. Aseprite is not on it, because its best known server can't be installed safely by name. three.js, Phaser and Rapier need nothing: they come with the game kit.
+
+Below it you can connect your own MCP server or search the public list. Nobody checks that list for you, and a server can do what you can do on your computer.
+
+The studio builds and tests browser games. Workers can use the Godot, Unity, Unreal and Roblox tools when you talk to them at their desk, but the team, the playtest and **Play** do not work for such projects.
+
+Tools are PiG's own, in `~/.pig/agent/mcp.json`, so `pig` in a terminal has them too. Everybody in the studio gets them, other agents included.
 
 ## Work together
 
-Open **Settings → Sharing**. First choose the models coworkers may use: until you do, they can use none. Then pick your network, press **Start sharing** and **Invite a coworker**. Each link lets one person in, once, within a week. They only need a browser. **Stop sharing** takes the studio off the network again.
+Open **Settings → Friends**. First choose the models your friends may use: until you do, they can use none. Then pick your network, press **Start sharing** and **Invite a friend**. Each link lets one person in, once, within a week. They only need a browser.
 
-Coworkers see each other walk around, and do what you do: greenlight, play and change games, hire, talk to workers and stop them. Some things stay with the owner: files and commits, terminals, models and settings.
+The first time, their browser says that the connection is not private. It is encrypted, but with a certificate your computer made itself. They press **Advanced**, then **Proceed**. Browsers allow a microphone only on such a connection.
 
-- **Invite only people you trust.** The workers run on the owner's computer, with the owner's files and PiG accounts, whoever asks them.
-- **Use a network you trust.** The connection is not encrypted. For friends elsewhere use a private network such as Tailscale and pick its address. Never open the port to the internet.
-- The owner's studio must be open in the app or a browser. It does the work that coworkers ask for.
+Friends see each other walk around, and do what you do: talk to the studio, make, play and change games, hire, fire and stop people. Accounts, tools and settings stay with the owner.
+
+- **Invite only people you trust.** The workers run on the owner's computer, with the owner's files and accounts, whoever asks them.
+- **Use a network you trust.** For friends elsewhere use a private network such as Tailscale and pick its address. Never open the port to the internet.
+- The owner's studio must be open in the app or a browser. It does the work that friends ask for.
 - To take somebody out, open the project's **Share…** menu in PiG Roam.
 
 ### Models and keys
 
-Every provider PiG knows works here, and so does any server that speaks the OpenAI, Anthropic, Google or Mistral API. The owner adds them under **Settings → Models**: sign in with an account, type an API key, or add another server such as Ollama. An account you sign in to there is PiG's own, so `pig` in a terminal has it too.
+Every provider PiG knows works here, and so does any server that speaks the OpenAI, Anthropic, Google or Mistral API. The owner adds them under **Settings → AI accounts**: sign in with an account, type an API key, or add another server such as Ollama. An account you sign in to there is PiG's own, so `pig` in a terminal has it too.
 
-- **Limit what coworkers use:** press your badge and pick a person, or **Everyone else**, under **Models and agents they may use**. Allow whole providers, single models or single agents.
-- **Let somebody pay with their own key:** add their key under **Settings → Models** as another server with their name, then allow them only that one. The owner has to enter the key, and it is stored on the owner's computer.
+- **Limit what friends use:** press your badge and pick a person, or **Everyone else**, under **AI models and agents they may use**. Allow whole providers, single models or single agents.
+- **Let somebody pay with their own key:** add their key under **Settings → AI accounts** as another server with their name, then allow them only that one. The owner has to enter the key, and it is stored on the owner's computer.
 - **One sign-in per provider:** two people cannot both sign in to Copilot or ChatGPT in one studio. Use API keys for that.
-- **These limits are for people you trust.** The studio enforces them, but PiG Roam's own chat page does not: a coworker can still write there to a worker that runs on another key. Workers can also read the keys PiG holds. For a hard limit, set a spending cap at the provider, or have each person run their own studio.
+- **These limits are for people you trust.** The studio enforces them, but PiG Roam's own chat page does not: a friend can still write there to a worker that runs on another key. Workers can also read the keys PiG holds. For a hard limit, set a spending cap at the provider, or have each person run their own studio.
 
 ## Who can work here
 
-The studio looks for workers each time a floor opens, and when you press **Look again** under **Settings → Harnesses**. Nothing is chosen in the code. Three kinds can sit at a desk:
+The studio looks for workers each time a floor opens, and when you press **Look again** under **Settings → Workers**. Nothing is chosen in the code. Three kinds can sit at a desk:
 
 | Kind             | Where they come from                                                                                                                                                         | Whose model                                                                                    |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -62,7 +98,7 @@ The studio looks for workers each time a floor opens, and when you press **Look 
 
 Each is tried once. One that can't start or is not signed in stays out, and the settings say why. One without file tools can talk but not join a game team.
 
-**Add your own** under **Settings → Harnesses**, while the studio runs:
+**Add your own** under **Settings → Workers**, while the studio runs:
 
 - **A piglet:** give a file, `npm:name` or `git:address`, or add a whole folder of them.
 - **An agent:** give a name and the command that starts its [Agent Client Protocol](https://agentclientprotocol.com) server, such as `goose acp`.
@@ -88,7 +124,7 @@ An entry with the id of one that comes with the studio replaces it. Those are in
 Good to know about other agents:
 
 - **They act without asking**, as PiG does here. What their own settings forbid stays forbidden.
-- **Coworkers can't use them until you allow it**, under **Models and agents they may use**.
+- **Friends can't use them until you allow it**, under **AI models and agents they may use**.
 - **Claude Code, Codex and Pi** need a small adapter, which the studio fetches from npm at a pinned version the first time.
 - They keep one session per desk, so they remember the conversation. A stop ends the work at once.
 
@@ -98,11 +134,11 @@ People wear a bowler hat. Every worker is a pig in the color of its harness: oth
 
 | Key                 | Does                                                                                                             |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **V**, **Enter**    | Talk, type                                                                                                       |
 | **WASD**, mouse     | Walk and look. **Q/F** turn, **Shift** runs, **Esc** frees the mouse                                             |
-| **E**               | Open a desk: chat, tools, approvals, review                                                                      |
-| **N**, **O**        | New game, this game's production                                                                                 |
-| **H**, **M**        | Hire a worker, call a meeting                                                                                    |
-| **R**, **P**        | Rooms, projects and playtests                                                                                    |
+| **E**               | Look at a desk: who they are, what they made, and what was said                                                  |
+| **N**, **P**, **O** | New game, all games, this game's team                                                                            |
+| **H**               | Hire somebody                                                                                                    |
 | **B**, **G**, **1** | Foam bat, dart gun, fists. Click to hit; fists need you close. A hit stops a worker's run and makes them explain |
 
 ## The game kit
@@ -135,11 +171,12 @@ An `always` rule must hold through the whole test and the random keys after it. 
 | `web.ts`, `src/` | The 3D studio                                                                  |
 | `harness.json`   | The studio's own worker: PiG with the studio's instructions                    |
 | `harnesses.json` | The agents the studio knows by name, and the looks                             |
-| `commands/`      | Setup, playtests, sign-in, sharing, the ACP bridge and the game kit's packages |
-| `kit/`           | The game kit's guide and effects                                               |
+| `tools.json`     | The checked tools for making games                                             |
+| `commands/`      | Setup, playtests, voice, tools, sharing, the ACP bridge and the kit's packages |
+| `kit/`           | The game kit's guide and effects, and the floor manager's instructions         |
 | `assets/`        | three.js and licenses                                                          |
 
-In the project folder, `games/` holds the games and `.lumon/` the rooms, productions, reports and recordings, which Git ignores. What belongs to the computer is in `~/.local/state/pigrance/`. PiG Roam takes one harness from each plugin folder, so the studio makes a small `pigrance-…` folder beside its own for every piglet and other agent that works, and removes it again.
+In the studio folder, `games/` holds the games and `.lumon/` the rooms, productions, reports and recordings, which Git ignores. What belongs to the computer is in `~/.local/state/pigrance/`. PiG Roam takes one harness from each plugin folder, so the studio makes a small `pigrance-…` folder beside its own for every piglet and other agent that works, and removes it again.
 
 The plugin's folder is this repository, so work on it there and press **Apply changes** to see a change.
 

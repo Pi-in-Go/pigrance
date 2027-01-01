@@ -1,31 +1,18 @@
 import { defineFacet, registerSkin, renderBrandMark } from "@pig-roam/app/v1/web";
 import { LUMON_CSS } from "./src/styles";
 import { CAST_CSS } from "./src/casting";
-import { DICTATION_CSS } from "./src/dictation";
-import { REVIEW_CSS } from "./src/review";
 import { mountLumonStudioFloor } from "./src/studio-view";
 
 const skin = "lumon.studio";
 export default defineFacet((host) => {
-  // Selecting a conversation or sending a prompt makes Roam navigate to Coding.
-  // Keep the walkable space mounted independently of those chat route changes.
-  let floor = true;
   const changes = new EventTarget();
-  function navigate(route: string) {
-    floor = route === "floor";
-    if (!floor) host.shell.setRoute(route);
-    changes.dispatchEvent(new Event("change"));
-  }
-  function enter() {
-    host.shell.setActiveSkin(skin);
-    navigate("floor");
-  }
+  const enter = () => host.shell.setActiveSkin(skin);
   const unregister = registerSkin({
     id: skin,
     label: "Pigrance · Floor B2",
     harnessId: "pig-lumon",
-    description: "Walk the studio, assign desks and meet the team.",
-    css: LUMON_CSS + CAST_CSS + DICTATION_CSS + REVIEW_CSS,
+    description: "Talk games into existence with a team of pigs.",
+    css: LUMON_CSS + CAST_CSS,
     slots: {
       chrome(el, { shell }) {
         const bar = document.createElement("header");
@@ -33,49 +20,25 @@ export default defineFacet((host) => {
         const brand = document.createElement("div");
         brand.className = "b2-brand";
         renderBrandMark(brand, { compact: true });
-        const nav = document.createElement("nav");
-        nav.ariaLabel = "Studio views";
-        for (const [id, label] of [
-          ["floor", "3D Studio Floor"],
-          ["coding", "2D Coding"],
-          ["settings", "Settings"],
-          ["admin", "Admin"],
-        ]) {
-          const btn = document.createElement("button");
-          btn.dataset.route = id;
-          btn.textContent = label;
-          btn.onclick = () => {
-            navigate(id === "settings" ? "floor" : id);
-            if (id === "settings") changes.dispatchEvent(new Event("settings"));
-          };
-          nav.append(btn);
-        }
-        const exit = document.createElement("button");
-        exit.textContent = "Default UI ↗";
-        exit.onclick = () => {
-          floor = true;
-          shell.setActiveSkin(null);
+        const button = (label: string, click: () => void) => {
+          const b = document.createElement("button");
+          b.textContent = label;
+          b.onclick = click;
+          return b;
         };
-        bar.append(brand, nav, exit);
+        bar.append(
+          brand,
+          button("Settings", () => changes.dispatchEvent(new Event("settings"))),
+          button("PiG Roam ↗", () => shell.setActiveSkin(null)),
+        );
         el.replaceChildren(bar);
-        const update = () => {
-          const active = floor ? "floor" : shell.getState().activeRoute;
-          nav
-            .querySelectorAll("button")
-            .forEach((btn) => (btn.ariaPressed = String(btn.dataset.route === active)));
-        };
-        update();
-        changes.addEventListener("change", update);
-        const unsub = shell.subscribe(update);
-        return () => {
-          unsub();
-          changes.removeEventListener("change", update);
-          bar.remove();
-        };
+        return () => bar.remove();
       },
       layout(el, { shell }) {
+        // Roam's own pages stay out of sight: the studio covers whatever they show.
         const grid = document.createElement("div");
         grid.className = "b2-grid";
+        grid.hidden = true;
         const side = document.createElement("aside");
         side.dataset.slot = "sidebar";
         const main = document.createElement("main");
@@ -84,24 +47,12 @@ export default defineFacet((host) => {
         const stage = document.createElement("section");
         stage.className = "b2 b2-floor";
         el.replaceChildren(grid, stage);
-        let dispose: (() => void) | undefined;
-        function update() {
-          grid.hidden = floor;
-          stage.hidden = !floor;
-          if (floor && !dispose) dispose = mountLumonStudioFloor(stage, shell);
-          if (!floor) {
-            dispose?.();
-            dispose = undefined;
-          }
-        }
+        const dispose = mountLumonStudioFloor(stage, shell);
         const settings = () => stage.dispatchEvent(new Event("settings"));
-        update();
-        changes.addEventListener("change", update);
         changes.addEventListener("settings", settings);
         return () => {
-          changes.removeEventListener("change", update);
           changes.removeEventListener("settings", settings);
-          dispose?.();
+          dispose();
           el.replaceChildren();
         };
       },

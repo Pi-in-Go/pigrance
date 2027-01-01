@@ -1,0 +1,54 @@
+[
+  {
+    "id": "blender",
+    "title": "Blender",
+    "about": "3D models, materials and animation. Artists can export models straight into your games.",
+    "command": ["uvx", "mcp-for-blender"],
+    "first": ["uvx", "mcp-for-blender", "install-addon"],
+    "app": { "darwin": ["/Applications/Blender.app"], "linux": ["/usr/bin/blender", "/snap/bin/blender"] },
+    "get": "https://www.blender.org/download/",
+    "then": "Open Blender, switch on “MCP for Blender” under Edit, Preferences, Add-ons, and leave it open while they work.",
+    "from": "https://github.com/ahujasid/mcp-for-blender"
+  },
+  {
+    "id": "godot",
+    "title": "Godot",
+    "about": "Free 2D and 3D game engine. Workers can build scenes, run the game and read its errors.",
+    "command": ["npx", "-y", "@coding-solo/godot-mcp@0.1.1"],
+    "app": { "darwin": ["/Applications/Godot.app"], "linux": ["/usr/bin/godot", "/usr/local/bin/godot"] },
+    "get": "https://godotengine.org/download/",
+    "then": "Ready to use.",
+    "from": "https://github.com/Coding-Solo/godot-mcp"
+  },
+  {
+    "id": "unity",
+    "title": "Unity",
+    "about": "Unity's own server. Workers can work in the Unity project you have open. Needs Unity 6.",
+    "command": ["unity", "mcp"],
+    "needs": "unity",
+    "app": { "darwin": ["/Applications/Unity"], "linux": [] },
+    "get": "https://docs.unity.com/en-us/unity-cli/use-unity-cli",
+    "then": "Run “unity pipeline install” once in your Unity project, and keep the project open while they work.",
+    "from": "https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli"
+  },
+  {
+    "id": "unreal",
+    "title": "Unreal Engine",
+    "about": "Epic's own server, still experimental. Workers can build in the Unreal project you have open. Needs 5.8.",
+    "url": "http://127.0.0.1:8000/mcp",
+    "app": { "darwin": ["/Users/Shared/Epic Games"], "linux": [] },
+    "get": "https://www.unrealengine.com/download",
+    "then": "Switch on the plugins “Unreal MCP” and “All Toolsets”, and keep the project open while they work.",
+    "from": "https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-mcp-in-unreal-editor"
+  },
+  {
+    "id": "roblox",
+    "title": "Roblox Studio",
+    "about": "Roblox's own server. Workers can build in the place you have open.",
+    "command": ["/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP"],
+    "app": { "darwin": ["/Applications/RobloxStudio.app"], "linux": [] },
+    "get": "https://create.roblox.com/landing",
+    "then": "In Roblox Studio open the Assistant's settings, MCP Servers, and turn on “Enable Studio as MCP server”.",
+    "from": "https://create.roblox.com/docs/studio/mcp"
+  }
+]

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Put the studio's commands in this project's .lumon/bin and fetch the game kit once, in the background.
-//   studio-setup          print {node, kit, error, missing}
+//   studio-setup          print {node, kit, error, missing}, or {node, studio} with the folder to open instead
 //   studio-setup retry    fetch the kit again after a failure
 import { spawn } from "node:child_process";
 import { chmod, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -93,12 +93,16 @@ await mkdir(state, { recursive: true, mode: 0o700 });
 if (action === "install") await install();
 else {
   const cwd = process.cwd();
-  // Games and records do not belong loose in the home folder or at the top of the disk.
-  if (cwd === "/" || cwd === (await realpath(homedir()))) {
+  // The studio has a folder of its own and always opens there, whatever project PiG Roam shows.
+  let home = cwd;
+  if (!(await stat(".lumon/studio.json").catch(() => null))) {
     const last = await text(project);
-    const there = last && (await stat(last).catch(() => null))?.isDirectory();
-    console.log(JSON.stringify({ node: true, homeless: true, last: there ? last : "" }));
-  } else {
+    home = last && (await stat(last).catch(() => null))?.isDirectory() ? last : join(homedir(), "Pigrance");
+    await mkdir(home, { recursive: true });
+    home = await realpath(home);
+  }
+  if (home !== cwd) console.log(JSON.stringify({ node: true, studio: home }));
+  else {
     await commands();
     await writeFile(project, cwd);
     const missing = [];

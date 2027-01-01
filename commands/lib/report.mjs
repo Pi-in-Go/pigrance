@@ -4,7 +4,7 @@ const dir = ".lumon/reports",
   KEEP = 25;
 const optional = ["screenshotPath", "recordingPath", "playtestUrl", "question"];
 const words = (value) => (typeof value === "string" ? value.trim() : "");
-// The same name as reportFile() in src/review.ts gives a desk.
+// The same name as reportFile() in src/people.ts gives a desk.
 const slug = (name) =>
   name
     .toLowerCase()

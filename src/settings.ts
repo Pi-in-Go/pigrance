@@ -4,9 +4,10 @@ import { breed, crew, dress, plain, type Member } from "./casting";
 import { portrait } from "./characters";
 import { el, field } from "./dom";
 import { quote, run, store } from "./store";
+import type { Voice } from "./voice";
 
-// What only the studio's owner sets up: models, harnesses and who can reach the studio.
-export type Tab = "models" | "harnesses" | "sharing" | "tools";
+// What only the studio's owner sets up: accounts, workers, tools, friends and voice.
+export type Tab = "models" | "harnesses" | "tools" | "sharing" | "voice" | "setup";
 interface Host {
   shell: PiGRoamShell;
   modal: HTMLDialogElement;
@@ -16,18 +17,40 @@ interface Host {
   button(label: string, action: () => unknown, cls?: string): HTMLButtonElement;
   notify(message: string): void;
   invite(): Promise<void>;
+  // The choice of what new teams think with.
+  thinksWith(): HTMLElement;
+  voice: Voice;
   limits(then: () => unknown): void;
   changed(): void;
 }
-interface Tools {
+interface Ready {
   node: boolean;
-  // The project folder is the home folder or the top of the disk.
-  homeless?: boolean;
-  // The project the studio was last open in, if it is still there.
-  last?: string;
+  // The studio's own folder, when this is another one.
+  studio?: string;
   kit?: "ready" | "installing" | "failed";
   error?: string;
   missing?: string[];
+}
+// One of tools.json, and what is here of it.
+interface Shelved {
+  id: string;
+  title: string;
+  about: string;
+  // What is left to do in the program itself.
+  then: string;
+  get: string;
+  from: string;
+  installed: boolean;
+  added: boolean;
+}
+interface Found {
+  id: string;
+  title: string;
+  about: string;
+  maker: string;
+  official: boolean;
+  runs: string;
+  needs: { name: string; about: string; secret: boolean }[];
 }
 interface Accounts {
   providers: { id: string; name: string }[];
@@ -77,36 +100,41 @@ export class Settings {
     return this.host.shell.apiFetch<T>(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
   }
 
-  tools?: Tools;
-  private setup?: string;
+  ready?: Ready;
+  private script?: string;
   // Everything the plugin needs beside PiG Roam comes with it: this puts its commands in the project and fetches the
   // game kit the first time.
   async prepare(retry = "") {
-    if (!this.setup) {
+    if (!this.script) {
       const { plugins } = await this.api<{ plugins: { name: string; path: string }[] }>("/api/plugins");
       const at = plugins.find((p) => p.name === "@pi-in-go/pigrance")?.path;
       if (!at) throw new Error("PiG Roam does not list Pigrance. Press ⌘K, type apply, then Apply changes.");
-      this.setup = `sh ${quote(at + "/commands/setup.sh")}`;
+      this.script = `sh ${quote(at + "/commands/setup.sh")}`;
     }
     const cwd = await this.folder();
-    const tools = await this.answer<Tools>(`${this.setup} ${retry}`);
+    const ready = await this.answer<Ready>(`${this.script} ${retry}`);
     if (cwd !== this.host.view().cwd) return;
-    this.tools = tools;
+    this.ready = ready;
     this.host.changed();
-    if (tools.kit === "installing")
+    if (ready.kit === "installing")
       setTimeout(() => {
         if (!this.host.signal.aborted) void this.prepare().catch(() => {});
       }, 3000);
-    return tools;
+    return ready;
   }
   // What stops a game from being made or tested here, in a few words.
   problem() {
-    const { tools } = this;
-    if (!tools) return "";
-    if (!tools.node) return "Node.js is missing";
-    if (tools.kit === "installing") return "Fetching the game kit…";
-    if (tools.kit === "failed") return "The game kit did not install";
-    return tools.missing?.length ? `${tools.missing.join(" and ")} missing` : "";
+    const { ready } = this;
+    if (!ready) return "";
+    if (!ready.node) return "Node.js is missing";
+    if (ready.kit === "installing") return "Fetching the game kit…";
+    if (ready.kit === "failed") return "The game kit did not install";
+    return ready.missing?.length ? `${ready.missing.join(" and ")} missing` : "";
+  }
+  // The same when waiting does not help.
+  stuck() {
+    const problem = this.ready?.kit === "installing" ? "" : this.problem();
+    return problem && `${problem}. Settings, Setup, says what to do.`;
   }
 
   private port = Number(location.port) || 80;
@@ -126,16 +154,19 @@ export class Settings {
     this.host.changed();
   }
 
-  async open(tab: Tab = "models") {
+  // `search` is what somebody asked for, such as a tool.
+  async open(tab: Tab = "models", search = "") {
     const { host } = this;
     host.dialog("Studio settings", "B2   /   Owner only");
     const tabs = el("div", "b2-row b2-tabs"),
       body = el("div", "b2-settings");
     for (const [id, label] of [
-      ["models", "Models"],
-      ["harnesses", "Harnesses"],
-      ["sharing", "Sharing"],
+      ["models", "AI accounts"],
+      ["harnesses", "Workers"],
       ["tools", "Tools"],
+      ["sharing", "Friends"],
+      ["voice", "Voice"],
+      ["setup", "Setup"],
     ] as const) {
       const b = host.button(label, () => this.open(id));
       b.ariaPressed = String(id === tab);
@@ -143,7 +174,7 @@ export class Settings {
     }
     body.append(el("p", "", "Loading…"));
     host.modal.append(tabs, body);
-    const parts = await this[tab === "tools" ? "kit" : tab]();
+    const parts = await this[tab](search);
     if (body.isConnected) body.replaceChildren(...parts);
   }
 
@@ -156,7 +187,8 @@ export class Settings {
         "/api/providers/oauth/flows",
       ),
     ]);
-    const parts: HTMLElement[] = [el("span", "b2-code", "Ready to use")];
+    const parts: HTMLElement[] = host.view().models.length ? [host.thinksWith()] : [];
+    parts.push(el("span", "b2-code", "Ready to use"));
     const ready = el("div", "b2-list");
     const groups = Map.groupBy(host.view().models, (m) => providerOf(m.id));
     const ids = new Set([...groups.keys(), ...accounts.signedIn]);
@@ -184,8 +216,8 @@ export class Settings {
       ready.append(row);
     }
     if (!ids.size) ready.append(el("p", "", "Nothing yet. Workers can't start without a model."));
-    parts.push(ready, el("p", "", "These are PiG's own accounts and servers on this computer."));
-    parts.push(el("span", "b2-code", "Add a provider"));
+    parts.push(ready, el("p", "", "The same accounts PiG uses on this computer."));
+    parts.push(el("span", "b2-code", "Add an account"));
     const pick = el("select"),
       form = el("div", "b2-settings");
     pick.ariaLabel = "Provider";
@@ -225,7 +257,7 @@ export class Settings {
   private async signIn(id: string, name: string) {
     const { host } = this;
     await this.command(`.lumon/bin/studio-login start ${quote(id)}`);
-    host.dialog(name, "Models   /   Sign in");
+    host.dialog(name, "AI accounts   /   Sign in");
     const said = el("p", "b2-said"),
       reply = el("input"),
       row = el("div", "b2-row");
@@ -450,35 +482,249 @@ export class Settings {
     }
     const own = el("div", "b2-fields");
     own.append(field("Name", agent), field("Command that speaks ACP", command));
-    return [
-      again,
-      ...group("pig", "PiG", "Every PiG harness installed on this computer."),
-      ...group(
-        "agent",
-        "Other agents",
-        "The vendors' own programs on this computer, through the Agent Client Protocol. They work on your accounts there, with the model shown, or with the one you pick in the studio if they have it.",
-      ),
+    const more = el("details", "b2-list");
+    more.append(
+      el("summary", "", "Add another agent or piglet"),
       own,
       host.button("Add agent", async () => {
         if (!agent.value.trim()) return agent.focus();
         if (!command.value.trim()) return command.focus();
         await edit(`add-agent ${quote(agent.value.trim())} ${quote(command.value.trim())}`);
       }),
-      ...group("piglet", "Piglets", "Agents described in a file. They use the model you pick, like PiG."),
-      beside("Add a piglet", piglet, "Add", () =>
+      beside("Piglet", piglet, "Add", () =>
         edit(`add-piglet ${quote(piglet.value.trim())}`, "Piglet added."),
       ),
       places,
       beside("Take piglets from another folder too", folder, "Add folder", () =>
         edit(`add-folder ${quote(folder.value.trim())}`),
       ),
+    );
+    return [
+      again,
+      ...group("pig", "PiG", "New teams are made of these. Say “put Zora on Codex” to change somebody."),
+      ...group(
+        "agent",
+        "Other agents",
+        "The vendors' own programs on this computer, through the Agent Client Protocol. They work on your accounts there, with the model shown, or with the one you pick in the studio if they have it.",
+      ),
+      ...group("piglet", "Piglets", "Agents described in a file. They use the model you pick, like PiG."),
+      more,
     ];
   }
 
-  private async kit() {
+  // Names of what was added, for the workers' briefs.
+  async added() {
+    const list = await this.answer<{ name: string; what: string }[]>(".lumon/bin/studio-tools list");
+    store.set("tools", list.length ? list.map((t) => t.name) : undefined);
+    return list;
+  }
+  private async tools(search: string) {
     const { host } = this;
-    const tools = await this.prepare();
-    if (!tools) return [];
+    const [shelf, have] = await Promise.all([
+      this.answer<Shelved[]>(".lumon/bin/studio-tools shelf"),
+      this.added(),
+    ]);
+    const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const wanted = plain(search);
+    const asked = (t: Shelved) => !!wanted && (plain(t.title).includes(wanted) || wanted.includes(t.id));
+    const card = (title: string, about: string, state: string, ...actions: HTMLElement[]) => {
+      const row = el("div", "b2-row"),
+        info = el("span");
+      info.append(el("strong", "", title), el("small", "", about));
+      if (state) info.append(el("small", "b2-state", state));
+      row.append(info, ...actions);
+      return row;
+    };
+    const link = (label: string, to: string) => {
+      const a = el("a", "", label);
+      a.href = to;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      return a;
+    };
+    const remove = (name: string) =>
+      host.button("Remove", async () => {
+        await this.command(`.lumon/bin/studio-tools remove ${quote(name)}`);
+        host.notify("Removed.");
+        await this.open("tools");
+      });
+    const add = async (line: string, title: string, then = "") => {
+      host.notify(`Connecting ${title}…`);
+      const { works } = await this.answer<{ works: boolean }>(`.lumon/bin/studio-tools ${line}`);
+      host.notify(
+        works
+          ? `${title} is connected. Everybody has it from their next task on.`
+          : `${title} was added. ${then || "It does not answer yet."}`,
+      );
+      await this.open("tools");
+    };
+    const games = el("div", "b2-list");
+    for (const t of shelf.sort((a, b) => Number(asked(b)) - Number(asked(a)))) {
+      const row = card(
+        t.title,
+        t.about,
+        t.added ? t.then : t.installed ? "" : `${t.title} is not on this computer yet.`,
+        link("About", t.from),
+        t.added
+          ? remove(t.id)
+          : t.installed
+            ? host.button("Add", () => add(`take ${t.id}`, t.title, t.then), "primary")
+            : link(`Get ${t.title}`, t.get),
+      );
+      row.dataset.asked = String(asked(t));
+      games.append(row);
+    }
+    const others = el("div", "b2-list");
+    for (const { name, what } of have)
+      if (!shelf.some((t) => t.id === name)) others.append(card(name, what, "", remove(name)));
+    const name = el("input"),
+      start = el("input"),
+      own = el("details", "b2-list"),
+      fields = el("div", "b2-fields");
+    name.placeholder = "My tool";
+    start.placeholder = "A command, or https://…";
+    fields.append(field("Name", name), field("Command or address", start));
+    own.append(
+      el("summary", "", "Connect your own MCP server"),
+      fields,
+      host.button("Add", async () => {
+        if (!name.value.trim()) return name.focus();
+        if (!start.value.trim()) return start.focus();
+        await add(`own ${quote(name.value.trim())} ${quote(start.value.trim())}`, name.value.trim());
+      }),
+    );
+    const list = el("details", "b2-list"),
+      query = el("input"),
+      found = el("div", "b2-list"),
+      row = el("div", "b2-row");
+    query.placeholder = "What should it do?";
+    query.ariaLabel = query.placeholder;
+    const look = host.button("Search", async () => {
+      if (!query.value.trim()) return query.focus();
+      const all = await this.answer<Found[]>(`.lumon/bin/studio-tools search ${quote(query.value.trim())}`);
+      found.replaceChildren(
+        ...all.map((f) =>
+          card(
+            f.title,
+            f.about,
+            `${f.official ? `By the makers, ${f.maker}` : `By ${f.maker}`}. ${f.runs}`,
+            host.button("Add", () => this.give(f, add)),
+          ),
+        ),
+      );
+      if (!all.length) found.append(el("p", "", "Nothing found that can be started here."));
+    });
+    query.onkeydown = (e) => {
+      if (e.key === "Enter") look.click();
+    };
+    const box = el("label");
+    box.append(query);
+    row.append(box, look);
+    list.append(
+      el("summary", "", "Search the public list of MCP servers"),
+      el(
+        "p",
+        "",
+        "Anybody can put a server on this list, and nobody checked them for you. A server can do what you can do on this computer, so add only what you trust.",
+      ),
+      row,
+      found,
+    );
+    if (search && !shelf.some(asked)) {
+      list.open = true;
+      query.value = search;
+      look.click();
+    }
+    return [
+      el(
+        "p",
+        "",
+        "Programs your workers can use beside their own. Games made here run in a browser. To work in a Godot, Unity, Unreal or Roblox project, talk to a worker at their desk.",
+      ),
+      el("span", "b2-code", "For making games"),
+      games,
+      ...(others.childElementCount ? [el("span", "b2-code", "Also connected"), others] : []),
+      own,
+      list,
+    ];
+  }
+  // Ask for what a server needs, such as a key, then add it.
+  private async give(f: Found, add: (line: string, title: string) => Promise<void>) {
+    const { host } = this;
+    const line = (values: Record<string, string>) => `add ${quote(f.id)} ${quote(JSON.stringify(values))}`;
+    host.dialog(f.title, "Tools   /   Add");
+    const inputs = f.needs.map((n) => {
+      const input = el("input");
+      input.type = n.secret ? "password" : "text";
+      input.autocomplete = "off";
+      host.modal.append(field(n.name, input), ...(n.about ? [el("p", "", n.about)] : []));
+      return [n.name, input] as const;
+    });
+    const row = el("div", "b2-row");
+    row.append(
+      host.button("Back", () => this.open("tools", f.title)),
+      host.button(
+        "Add",
+        () =>
+          add(line(Object.fromEntries(inputs.map(([name, input]) => [name, input.value.trim()]))), f.title),
+        "primary",
+      ),
+    );
+    host.modal.append(
+      el("p", "", `By ${f.maker}. ${f.runs}. It can do what you can do on this computer.`),
+      row,
+    );
+  }
+
+  private async voice() {
+    const { host } = this;
+    const { supported, ready, downloading, percent = 0, error } = await host.voice.status();
+    const licence = el("a", "", "Licences");
+    licence.href = host.shell.pluginAssetUrl("@pi-in-go/pigrance", "voice-LICENSES.txt");
+    licence.target = "_blank";
+    licence.rel = "noopener noreferrer";
+    const about = el(
+      "p",
+      "",
+      "Hold V and talk. What you say is turned into words on this computer and never leaves it as sound. It uses pi-speech by Mario Zechner. The voices may not be used to harm or deceive people. ",
+    );
+    about.append(licence);
+    if (!supported) return [el("p", "", "Voice does not run on this kind of computer. Typing always works.")];
+    if (ready) {
+      const aloud = host.button(host.voice.aloud ? "Stop speaking aloud" : "Speak aloud", async () => {
+        host.voice.mute(host.voice.aloud);
+        await this.open("voice");
+      });
+      return [about, el("strong", "", "Voice is ready."), aloud];
+    }
+    if (downloading) {
+      const bar = el("progress");
+      bar.max = 100;
+      bar.value = percent;
+      setTimeout(() => {
+        if (bar.isConnected && host.modal.open) void this.open("voice").catch(() => {});
+      }, 1500);
+      return [about, el("strong", "", `Getting voice, ${percent}%`), bar];
+    }
+    return [
+      about,
+      ...(error ? [el("div", "b2-warning", error)] : []),
+      host.button(
+        "Get voice (1.2 GB, once)",
+        async () => {
+          await host.voice.setup();
+          await pause(800);
+          await this.open("voice");
+        },
+        "primary",
+      ),
+    ];
+  }
+
+  private async setup() {
+    const { host } = this;
+    const ready = await this.prepare();
+    if (!ready) return [];
     const list = el("div", "b2-list");
     const line = (name: string, state: string) => {
       const row = el("div", "b2-row"),
@@ -487,9 +733,9 @@ export class Settings {
       row.append(info);
       list.append(row);
     };
-    if (!tools.node) {
+    if (!ready.node) {
       line("Node.js", "Missing. Install version 22 or newer from nodejs.org.");
-      return [list, host.button("Look again", () => this.open("tools"), "primary")];
+      return [list, host.button("Look again", () => this.open("setup"), "primary")];
     }
     line("Node.js", "Ready");
     const kit = {
@@ -499,19 +745,19 @@ export class Settings {
     };
     line(
       "Game kit: Phaser, three.js, Rapier, playtests",
-      tools.kit ? kit[tools.kit] : "Waits for a project folder",
+      ready.kit ? kit[ready.kit] : "Waits for a project folder",
     );
-    const missing = (name: string) => tools.missing?.includes(name);
+    const missing = (name: string) => ready.missing?.includes(name);
     line("Google Chrome", missing("Google Chrome") ? "Missing. Playtests need it." : "Ready");
     line("FFmpeg", missing("FFmpeg") ? "Missing. Recordings need it: brew install ffmpeg" : "Ready");
     const parts: HTMLElement[] = [list];
-    if (tools.error) parts.push(el("pre", "", tools.error));
+    if (ready.error) parts.push(el("pre", "", ready.error));
     parts.push(
       host.button(
-        tools.kit === "failed" ? "Try again" : "Look again",
+        ready.kit === "failed" ? "Try again" : "Look again",
         async () => {
-          if (tools.kit === "failed") await this.prepare("retry");
-          await this.open("tools");
+          if (ready.kit === "failed") await this.prepare("retry");
+          await this.open("setup");
         },
         "primary",
       ),
@@ -532,10 +778,10 @@ export class Settings {
           await this.command(`.lumon/bin/studio-share stop ${this.port}`);
           await this.open("sharing");
         }),
-        host.button("Invite a coworker", () => host.invite(), "primary"),
+        host.button("Invite a friend", () => host.invite(), "primary"),
       );
       return [
-        field("Coworkers reach this studio at", at),
+        field("Friends reach this studio at", at),
         el("p", "", "Only people you invite get in. Sharing ends when you stop it or close PiG Roam."),
         row,
       ];
@@ -545,7 +791,7 @@ export class Settings {
         el(
           "p",
           "",
-          "First choose the models coworkers may use. What they start runs on your PiG accounts, and until you choose they can use none.",
+          "First choose the models your friends may use. What they start runs on your accounts, and until you choose they can use none.",
         ),
         host.button("Choose models", () => host.limits(() => this.open("sharing")), "primary"),
       ];
@@ -556,7 +802,7 @@ export class Settings {
       el(
         "p",
         "",
-        "Let coworkers on your network walk in with a browser. Each needs an invite from you. The connection is not encrypted, so share only on a network you trust. For friends elsewhere, choose a private one such as Tailscale.",
+        "Let friends on your network walk in with a browser, and talk to the studio too. Each needs an invite from you. Share only on a network you trust. For friends elsewhere, choose a private one such as Tailscale.",
       ),
       field("Network", network),
       host.button(

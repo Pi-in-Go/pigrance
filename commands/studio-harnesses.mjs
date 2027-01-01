@@ -222,6 +222,21 @@ async function register(all) {
   const plugins = dirname(own);
   if (basename(plugins) !== "plugins") return;
   const wanted = new Map(all.filter((h) => h.manifest && h.runs).map((h) => [`${basename(own)}-${h.id}`, h]));
+  // Who listens to the directors and hands out the work. It only talks: no tools, no skills, one short answer.
+  const quiet = ["tools", "extensions", "mcp", "skills", "prompt-templates", "context-files"].map(
+    (w) => `--no-${w}`,
+  );
+  const told = await readFile(join(own, "kit/manager.md"), "utf8");
+  if (all.some((h) => h.start && h.runs))
+    wanted.set(`${basename(own)}-manager`, {
+      id: "pigrance-manager",
+      name: "Floor manager",
+      manifest: {
+        binary: "pig",
+        args: [...quiet, "--thinking", "off", "--system-prompt", told],
+        description: "Turns what a director of Pigrance says into work",
+      },
+    });
   for (const name of await readdir(plugins)) {
     const made = JSON.parse(
       await readFile(join(plugins, name, "package.json"), "utf8").catch(() => "{}"),

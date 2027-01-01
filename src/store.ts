@@ -5,12 +5,31 @@ export const uid = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 export const quote = (text: string) => "'" + text.replaceAll("'", "'\\''") + "'";
 
+// PiG Roam runs only a few commands at a time and turns the rest away, so they wait here for their turn.
+const ATONCE = 3;
+let going = 0;
+const line: (() => void)[] = [];
 // Unlike shell.runShellCommand, this leaves no trace in the selected worker's chat.
-export function run(shell: PiGRoamShell, cwd: string, command: string) {
-  return shell.apiFetch<{ output: string; exitCode: number }>("/api/chat/shell", {
-    method: "POST",
-    body: JSON.stringify({ command, cwd }),
-  });
+export async function run(shell: PiGRoamShell, cwd: string, command: string) {
+  if (going >= ATONCE) await new Promise<void>((turn) => line.push(turn));
+  else going++;
+  try {
+    for (let tries = 0; ; tries++)
+      try {
+        return await shell.apiFetch<{ output: string; exitCode: number }>("/api/chat/shell", {
+          method: "POST",
+          body: JSON.stringify({ command, cwd }),
+        });
+      } catch (e) {
+        // Another window of this studio has its own line.
+        if (tries > 8 || !(e instanceof Error && /too many concurrent/i.test(e.message))) throw e;
+        await new Promise((again) => setTimeout(again, 150 + Math.random() * 300));
+      }
+  } finally {
+    const next = line.shift();
+    if (next) next();
+    else going--;
+  }
 }
 
 export async function readFile(shell: PiGRoamShell, cwd: string, path: string) {

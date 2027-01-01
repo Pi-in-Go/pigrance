@@ -8,13 +8,17 @@ export const MANAGER_HARNESS = "pigrance-manager";
 export type Hire = Role & { agent?: string };
 export type Action =
   | { do: "new_game"; title: string; pitch: string; team: Hire[] }
-  | { do: "change"; game: string; text: string; who: string[] }
+  | { do: "change"; game: string; text: string; who: string[]; big: boolean }
+  | { do: "research"; question: string; game: string; who: string[] }
   | { do: "talk"; worker: string; text: string }
   | ({ do: "hire"; game: string } & Hire)
-  | { do: "fire"; worker: string }
+  | ({ do: "interview"; game: string; candidates: { agent?: string; model?: string }[] } & Hire)
+  | { do: "pick"; worker: string }
+  | { do: "fire"; worker: string; why: string }
+  | { do: "remember"; text: string; field: string; game: string }
   | { do: "switch"; who: string[]; agent: string; model: string }
   | { do: "tools"; search: string }
-  | { do: "play" | "watch" | "go" | "stop" | "continue"; game: string }
+  | { do: "play" | "watch" | "go" | "stop" | "continue" | "undo"; game: string }
   | { do: "rename"; game: string; title: string };
 export interface Orders {
   say: string;
@@ -67,19 +71,35 @@ function action(value: unknown): Action | undefined {
       return title && pitch ? { do: v.do, title, pitch, team: team(v.team) } : undefined;
     }
     case "change":
-      return text ? { do: v.do, game, text, who: names(v.who) } : undefined;
+      return text ? { do: v.do, game, text, who: names(v.who), big: v.big === true } : undefined;
     case "talk":
       return worker && text ? { do: v.do, worker, text } : undefined;
     case "hire": {
       const one = hire(v);
       return one && { do: v.do, game, ...one };
     }
-    case "fire":
+    case "interview": {
+      const one = hire(v);
+      const candidates = (Array.isArray(v.candidates) ? v.candidates : []).slice(0, 4).map((c) => ({
+        agent: words(c?.agent, 60) || undefined,
+        model: words(c?.model, 200) || undefined,
+      }));
+      return one && { do: v.do, game, ...one, candidates };
+    }
+    case "pick":
       return worker ? { do: v.do, worker } : undefined;
+    case "fire":
+      return worker ? { do: v.do, worker, why: words(v.why, 600) } : undefined;
+    case "remember":
+      return text ? { do: v.do, text: text.slice(0, 400), field: words(v.field, 20), game } : undefined;
     case "switch": {
       const agent = words(v.agent, 60),
         model = words(v.model, 200);
       return agent || model ? { do: v.do, who: names(v.who), agent, model } : undefined;
+    }
+    case "research": {
+      const question = words(v.question, 1500);
+      return question ? { do: v.do, question, game, who: names(v.who) } : undefined;
     }
     case "tools":
       return { do: v.do, search: words(v.search, 60) };
@@ -88,6 +108,7 @@ function action(value: unknown): Action | undefined {
     case "go":
     case "stop":
     case "continue":
+    case "undo":
       return { do: v.do, game };
     case "rename": {
       const title = words(v.title, 40);
@@ -107,7 +128,7 @@ export function parse(answer: string): Orders {
     throw new Error("The floor manager did not catch that. Say it again.");
   }
   const actions = (Array.isArray(value.actions) ? value.actions : [])
-    .slice(0, 5)
+    .slice(0, 8)
     .flatMap((a) => action(a) ?? []);
   return { say: words(value.say, 400), actions };
 }

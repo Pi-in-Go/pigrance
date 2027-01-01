@@ -22,6 +22,12 @@ export async function publish(report) {
   const entry = { status, summary };
   for (const key of optional) if (words(report[key])) entry[key] = words(report[key]);
   if (typeof report.checkPassed === "boolean") entry.checkPassed = report.checkPassed;
+  // What a tester found: [{who: "the name of whoever should fix it", text}].
+  if (Array.isArray(report.bugs))
+    entry.bugs = report.bugs
+      .filter((b) => words(b?.text))
+      .slice(0, 6)
+      .map((b) => ({ who: words(b.who), text: words(b.text).slice(0, 900) }));
   await mkdir(dir, { recursive: true });
   const file = `${dir}/${slug(agentName)}.json`;
   let before = {};
@@ -34,7 +40,6 @@ export async function publish(report) {
     agentName,
     role,
     studio: words(report.studio) || before.studio,
-    portalCommand: words(report.portalCommand) || before.portalCommand,
     ...entry,
     updatedAt: now,
     history: [...(before.history ?? []), { ...entry, timestamp: now }].slice(-KEEP),

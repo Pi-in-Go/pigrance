@@ -111,16 +111,7 @@ export const LUMON_CSS = `
 .b2 .b2-stage{min-height:30px;padding:5px 11px;font-size:12px;background:#dcebe0;border:0}
 .b2 .b2-stage[data-status=paused]{background:#f6e8c8}
 .b2 .b2-stage[data-status=ready]{background:var(--ink);color:#fffef2}
-.b2-steps{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px}
-.b2-steps li{color:var(--muted)}
-.b2-steps li::before{content:"○  "}
-.b2-steps li[data-state=done]::before{content:"✓  "}
-.b2-steps li[data-state=now]{color:var(--ink);font-weight:650}
-.b2-steps li[data-state=now]::before{content:"●  "}
-.b2-passed,.b2-modal .b2-warning{display:grid;gap:8px;justify-items:start;padding:12px;margin:0;border-radius:4px;font-size:13px}
-.b2-passed{background:#dcebe0}
 .b2 button.b2-you{padding:5px 12px;background:#dcebe0}
-.b2 .b2-hire select{padding:2px 4px;font-size:12px;min-height:0;width:100%}
 .b2-models{display:grid;gap:6px;max-height:44vh;overflow:auto}
 .b2-settings,.b2-list{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
 .b2-list{gap:4px}
@@ -140,7 +131,6 @@ export const LUMON_CSS = `
 .b2-models summary small{margin-left:auto}
 .b2-models summary input{width:15px;height:15px;margin:0;accent-color:var(--ink)}
 .b2 .b2-models label.cast-check{padding:4px 0 4px 23px}
-.b2-hire{display:flex;align-items:center;gap:10px;padding:5px 10px 5px 5px}
 .b2 .b2-rooms{min-width:0;border:none;padding:4px 2px}
 .b2 .b2-rooms span{padding:0;border:0}
 .b2-rooms-list{display:grid;gap:8px;overflow:auto;max-height:29vh;flex:none}
@@ -153,6 +143,17 @@ export const LUMON_CSS = `
 .b2-poster {display:block;width:100%;aspect-ratio:16/9;border-radius:6px;background:#123b33}
 .b2-team {display:grid;gap:6px;overflow:auto;max-height:34vh}
 .b2 .b2-team small {white-space:normal}
+.b2-modal:has(.b2-found)[open] {width:min(680px,94vw)}
+.b2-found {display:grid;gap:18px;overflow:auto;max-height:56vh}
+.b2-found section {display:grid;gap:6px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.b2-found .b2-row {flex-wrap:nowrap;padding:6px 0}
+.b2-found .b2-row>span {display:grid;flex:1;min-width:0}
+.b2-found small {white-space:normal;overflow-wrap:anywhere}
+.b2-found a {color:var(--teal);font-size:13px;flex:none}
+.b2-staff {display:grid;gap:12px;min-width:0}
+.b2-modal:has(.b2-staff)[open] {width:min(820px,94vw)}
+.b2-staff .b2-games {grid-template-columns:repeat(auto-fit,minmax(200px,1fr));max-height:none}
+.b2-staff .b2-game p {font-size:13px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
 .b2-ask {justify-content:space-between}
 .b2-about {display:grid;gap:8px;max-height:45%;overflow:auto;flex:none;font-size:13px}
 .b2-list .b2-row {flex-wrap:nowrap}

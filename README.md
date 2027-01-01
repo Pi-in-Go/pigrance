@@ -23,28 +23,47 @@ The studio keeps everything in `~/Pigrance` and fetches its game kit in the back
 
 Hold **V** and talk, or press **Enter** and type. There is one box for everything, and no commands to learn:
 
-| Say something like                                           | What happens                                               |
-| ------------------------------------------------------------ | ---------------------------------------------------------- |
-| "A pig on a skateboard runs from a giant donut"              | The game gets a name, a room and a team made up for it     |
-| "Give the donut a creepy face", "it's too easy"              | The right people do it, now or as soon as it is their turn |
-| "Pearl, how high are your ramps?"                            | You walk to Pearl, and she answers aloud                   |
-| "Hire somebody for weather", "fire the sound guy"            | Somebody comes or goes                                     |
-| "Put Pearl on Codex", "everyone use Sonnet"                  | They work on another agent or model from then on           |
-| "Give them Blender"                                          | The tools page opens, and the owner decides                |
-| "Play it", "show me the last playtest", "stop", "keep going" | That                                                       |
+| Say something like                                           | What happens                                                                       |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| "A pig on a skateboard runs from a giant donut"              | The game gets a name, a room and a team made up for it                             |
+| "Make the cops faster and add rain"                          | The right people start at once, also while others are still building               |
+| "Undo that", "it was better before"                          | The game goes one version back                                                     |
+| "Find out how other games do boss fights", "find us sounds"  | Somebody searches the web and comes back with ideas. **Do it** turns one into work |
+| "Pearl, how high are your ramps?"                            | You walk to Pearl, and she answers aloud, then goes on working                     |
+| "Hire somebody for weather", "interview some artists"        | Somebody starts, or three people show what they can do and you pick                |
+| "Fire the sound guy, his music is annoying"                  | He leaves, and the next one is told why                                            |
+| "Remember, never use blood"                                  | Everybody reads it before they start, from then on                                 |
+| "Put Pearl on Codex", "everyone use Sonnet"                  | They work on another agent or model                                                |
+| "Play it", "show me the last playtest", "stop", "keep going" | That                                                                               |
 
 A floor manager listens: one short call to a small model of the same account. It picks from a fixed list of orders, and the studio checks each one before it does it.
 
-Every team has a lead engineer and a QA tester. The floor manager invents two to five more for each game, such as a ramp designer or a storyteller.
+**A new game:** the lead engineer makes a rough version you can already play. Then everybody builds on it at the same time: the lead, two to five specialists invented for this game, and the tester, who writes its playtest. When they are done, the studio plays it itself with real key presses and 12 seconds of random keys. The tester then hunts for bugs, and whoever can fix one does.
 
-1. The lead builds a first playable version.
-2. The others add their parts at the same time.
-3. QA plays it and lists bugs. The lead puts everything together and fixes them.
-4. The studio plays it itself: real key presses, judged by the game's own state, then 12 seconds of random keys. A failure goes back to the lead, up to four times. Then it asks you.
+**A change:** the people it is for make it, the studio plays the game, done. Nobody waits for a meeting. Several changes run side by side, and every version that passes its playtest is kept, so anything can be undone.
 
 Games run in a web browser and lie in `~/Pigrance/games/<name>/`. Older games in that folder are on the shelf under **Games**, and get a team when you want something changed.
 
-A new game takes at least five model runs, and every sentence you say takes a small one. They count against the account you picked. Work already started goes on without a window; the next step needs the owner's studio open.
+A new game takes about ten model runs, a change one or two, and every sentence you say a small one. They count against the account you picked. Work already started goes on without a window; the next step needs the owner's studio open.
+
+**If you code:** the team panel (**O**) opens a game's folder in your editor, and a desk has **Full chat**, with every file, command and diff in PiG Roam's own view. Versions are a git repository in `.lumon/versions/<name>.git`.
+
+## Staff
+
+**H** opens the staff page.
+
+- **Hire** somebody by saying what they should be good at. They start at once.
+- **Interview three** lets three people on different agents do a small piece of the real work at the same time. You play what each made and hire one. Name models to compare those: "interview two artists, one on Sonnet and one on GPT".
+- **Fire** somebody, with a reason if you have one. Before they go they write down up to three lessons about what really went wrong. If a lead engineer or a tester goes, somebody new takes over their work at once.
+
+This is what makes teams better over time:
+
+- **Rules and lessons.** Your rules, and what people learned, are given to everybody in that line of work before they start. You see all of them on the staff page and can press **Forget**. Your rules come first and stay. Of lessons only the newest few are kept.
+- **Track records.** The studio counts whose work broke a playtest, had bugs in it or was taken back, for each agent, model and kind of work. New teams are made of those who do best, once there are enough jobs to go by. Workers do not report this themselves.
+
+## The web
+
+Everybody can search the web, read and look at pages, and bring in free sounds, pictures, 3D models and textures, whatever agent they run on. Nobody needs an account for it. Files come from [Openverse](https://openverse.org) and [Poly Haven](https://polyhaven.com), only those that are CC0 or in the public domain, and each is noted in the game's `CREDITS.md`. Searches go to [Exa](https://exa.ai), so do not put secrets into a question.
 
 ## Voice
 
@@ -138,14 +157,15 @@ People wear a bowler hat. Every worker is a pig in the color of its harness: oth
 | **WASD**, mouse     | Walk and look. **Q/F** turn, **Shift** runs, **Esc** frees the mouse                                             |
 | **E**               | Look at a desk: who they are, what they made, and what was said                                                  |
 | **N**, **P**, **O** | New game, all games, this game's team                                                                            |
-| **H**               | Hire somebody                                                                                                    |
+| **R**               | Ideas: what people found out                                                                                     |
+| **H**               | Staff: hire, interview, rules and track records                                                                  |
 | **B**, **G**, **1** | Foam bat, dart gun, fists. Click to hit; fists need you close. A hit stops a worker's run and makes them explain |
 
 ## The game kit
 
 The kit gives workers Phaser 4, three.js, Rapier physics and effects such as blood, goo and sparks, at pinned versions and without a network, with the Phaser team's own guides. The studio puts its commands in the project's `.lumon/bin/`. Run `.lumon/bin/studio-kit` for the guide.
 
-`.lumon/bin/studio-test games/<name>` plays a game through its `playtest.json`:
+`.lumon/bin/studio-test games/<name>` plays a game through its `playtest.json`. With `--quick` it only starts the game and presses random keys for a few seconds. An autopilot that does not win is no failure, but the tester looks into it:
 
 ```json
 [

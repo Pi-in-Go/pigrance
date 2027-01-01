@@ -24,14 +24,17 @@ import { Settings } from "./settings";
 import { director, freshNames, personOf, reportFile } from "./people";
 import {
   assign as assignWork,
-  flow,
   harnessOf,
+  doing,
+  fieldOf,
+  jobOf,
   lead,
   modelOf,
   Producer,
   production,
   productions,
-  stageName,
+  progress,
+  research,
   temper,
   tester,
   working,
@@ -39,6 +42,7 @@ import {
   type Role,
 } from "./production";
 import { closest, consult, MANAGER_HARNESS } from "./manager";
+import { forget, interviews, leaving, learn, lessons, marks, pick, Staff, type Field } from "./staff";
 import { isStop, MANAGER, NoMicrophone, Voice, voiceOf } from "./voice";
 import { quote, run, store, uid } from "./store";
 import { portrait, type Look } from "./characters";
@@ -70,6 +74,7 @@ const icons = {
   dart: "M4 20l6-6m2-2l7-7m-6 1l5 5M6 18l-2 2m4-6l4 4",
   walk: "M12 2l3 3m-3-3L9 5m3-3v20l3-3m-3 3-3-3M2 12l3-3m-3 3 3 3m-3-3h20l-3-3m3 3-3 3",
   game: "M7 8h10a5 5 0 0 1 5 5v1a4 4 0 0 1-7 2.6H9A4 4 0 0 1 2 14v-1a5 5 0 0 1 5-5zM7 11v4m-2-2h4M16 12h.2M18 14h.2",
+  ideas: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z",
   mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z M19 11a7 7 0 0 1-14 0 M12 18v3 M8.5 21h7",
   sound: "M4 9v6h4l5 4V5L8 9H4z M16.5 9a4 4 0 0 1 0 6 M19 6.5a8 8 0 0 1 0 11",
   quiet: "M4 9v6h4l5 4V5L8 9H4z M17 9.5l5 5m0-5-5 5",
@@ -214,14 +219,25 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   const tools = button("", () => settings.open("setup"));
   tools.hidden = true;
   header.append(el("b", "b2-number", "B2"), chooseRoom, count, stage, connect, tools);
-  const producer = new Producer(
+  const staff = new Staff(
     shell,
-    () => sync(),
     (message, aloud) => {
       notify(message);
       if (aloud) announce(message);
     },
+    (worker, prompt, harness, model) =>
+      assignWork(shell, worker, { prompt, harness, model, cwd: view().cwd }),
+    (id) => goodbye(id),
+  );
+  const producer = new Producer(
+    shell,
+    () => sync(),
+    (message, aloud, who) => {
+      notify(who ? `${who}: ${message}` : message);
+      if (aloud) announce(message, who);
+    },
     () => !settings.problem(),
+    staff,
   );
   const actions = el("nav", "b2-actions"),
     dock = el("nav", "b2-dock"),
@@ -408,9 +424,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   caption.hidden = true;
   showVoice();
   // News from the floor manager.
-  function announce(message: string) {
-    show("", message, false);
-    voice.say(message, MANAGER);
+  function announce(message: string, who?: string) {
+    show("", who ? `${who}: ${message}` : message, false);
+    voice.say(message, who ? voiceOf(who) : MANAGER);
   }
   function speak(id: string, text: string) {
     const name = desks.find((d) => d.id === id)?.name ?? "";
@@ -564,7 +580,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     for (const { id, game } of productions().reverse()) {
       const walk = button("Walk in", () => enterRoom(directory.entries.find((r) => r.id === id)));
       const play = button("Play", () => openGame({ id }, "game"), "primary");
-      card(game.title, progress(id), gameScreen(id).shot, ...(built(id) ? [play] : []), walk);
+      card(game.title, progress(game), gameScreen(id).shot, ...(built(id) ? [play] : []), walk);
     }
     for (const { folder, title } of shelf()) {
       const play = button("Play", () => openGame({ folder }, "game"), "primary");
@@ -579,6 +595,75 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (party.mayAct) row.append(button("New game", newGame, "primary"));
     if (directory.active) row.append(button("Main office", () => enterRoom()));
     modal.append(list, row);
+  }
+  // What people found out, newest first. One press turns an idea into work.
+  function ideas() {
+    dialog("What we found out", "B2   /   Research");
+    const list = el("div", "b2-found");
+    for (const { asked } of research()) {
+      const box = el("section");
+      box.append(el("strong", "", asked.question), el("small", "", `${asked.name}, for ${asked.by}`));
+      if (asked.status !== "done")
+        box.append(el("p", "", asked.status === "working" ? "Still looking…" : "Found nothing."));
+      else box.append(el("p", "", asked.short));
+      for (const idea of asked.ideas) {
+        const row = el("div", "b2-row"),
+          info = el("span");
+        info.append(el("strong", "", idea.title), el("small", "", idea.why));
+        row.append(info);
+        if (idea.link) {
+          const a = el("a", "", "See it");
+          a.href = idea.link;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          row.append(a);
+        }
+        const game = [asked.game, directory.active].find((id) => production(id));
+        const text = `${idea.title}. ${idea.do}${idea.link ? ` Seen at ${idea.link}` : ""}`;
+        if (party.mayAct && idea.do)
+          row.append(
+            button("Do it", async () => {
+              if (game) announce(String(await party.ask("wish", { id: game, text, craft: idea.craft })));
+              else {
+                modal.close();
+                await order(text);
+              }
+            }),
+          );
+        box.append(row);
+      }
+      list.append(box);
+    }
+    if (!list.childElementCount)
+      list.append(
+        el(
+          "p",
+          "",
+          "Nobody has looked anything up yet. Ask for something: “find out how other games do boss fights”, or “find us some creepy sounds”.",
+        ),
+      );
+    modal.append(list);
+    if (party.mayAct)
+      modal.append(
+        ...ask("What should somebody find out?", "Find out", (text) => order(`Research this: ${text}`)),
+      );
+  }
+  // Everything somebody did, with files, commands and diffs, in PiG Roam's own view.
+  function fullChat() {
+    shell.setRoute("coding");
+    shell.setActiveSkin(null);
+  }
+  // For whoever reads code: the folder in an editor, or in the file manager.
+  async function openCode(folder: string) {
+    const at = quote(`${view().cwd}/${folder}`);
+    const editors = ["Visual Studio Code", "Cursor", "Zed"].map(
+      (name) => `open -a ${quote(name)} ${at} 2>/dev/null`,
+    );
+    const start = navigator.platform.startsWith("Mac")
+      ? [...editors, `open ${at}`].join(" || ")
+      : `xdg-open ${at}`;
+    const { exitCode } = await run(shell, view().cwd, start);
+    if (exitCode !== 0) throw new Error("The folder did not open.");
   }
   function poster(shot: ImageBitmap | undefined, title: string) {
     const c = el("canvas", "b2-poster");
@@ -906,7 +991,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     room.textContent = current?.name ?? "Main office";
     const game = current && production(current.id);
     stage.hidden = !game;
-    stage.textContent = game ? progress(current.id) : "";
+    stage.textContent = game ? progress(game) : "";
     stage.append(el("kbd", "", "O"));
     stage.dataset.status = game?.status ?? "";
     if (modal.open && modal.dataset.game) gamePanel(modal.dataset.game);
@@ -985,23 +1070,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       void watchRuns().catch(() => {});
     }
   }
-  const built = (id: string) => {
-    const p = production(id);
-    return !!p && (p.stage !== "core" || !!p.change || !!p.result || p.status === "ready");
-  };
-  function progress(id: string) {
-    const p = production(id);
-    if (!p) return "";
-    if (p.status === "ready") return "Ready to play";
-    if (p.status === "paused") return "Waiting for you";
-    return stageName(p, p.stage) + (p.round ? `, round ${p.round + 1}` : "");
-  }
+  const built = (id: string) => !!production(id)?.playable;
   function gameScreen(id: string) {
     const p = production(id);
     if (!p) return {};
     const shotPath = p.result?.screenshotPath ?? newestShot(p.crew);
     return {
-      action: built(id) ? "Play   →" : progress(id),
+      action: p.playable ? "Play   →" : progress(p),
       shotPath,
       shot: picture(shotPath),
     };
@@ -1020,6 +1095,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     for (const r of reports.values()) if (r.screenshotPath) wanted.add(r.screenshotPath);
     for (const { game } of productions())
       if (game.result?.screenshotPath) wanted.add(game.result.screenshotPath);
+    for (const { value } of interviews()) for (const c of value.people) if (c.shot) wanted.add(c.shot);
     for (const [path, shot] of shots)
       if (!wanted.has(path)) {
         shot?.close();
@@ -1055,7 +1131,11 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   type Show = { id?: string; folder?: string; worker?: string };
   function showing({ id, folder, worker }: Show, what: string) {
     const p = id ? production(id) : undefined;
-    const old = shelf().find((g) => g.folder === folder);
+    const old =
+      shelf().find((g) => g.folder === folder) ??
+      interviews()
+        .flatMap(({ value }) => value.people)
+        .find((c) => c.state === "done" && c.folder === folder);
     const report = reports.get(
       wings
         .flatMap((w) => w.seats)
@@ -1112,13 +1192,25 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   function command(action: "hold" | "resume", id: string) {
     return party.ask(action, { id });
   }
+  async function halt(id: string, note: string) {
+    const runs = await producer.hold(id, note);
+    await Promise.all(runs.map((r) => shell.stopRun(r).catch(() => {})));
+    await watchRuns();
+  }
+  async function undo(id: string) {
+    await halt(id, "Going one version back.");
+    // Nobody may still be writing.
+    for (let i = 0; i < 40 && production(id)!.crew.some((w) => running.has(w.id)); i++) {
+      await pause(150);
+      await watchRuns();
+    }
+    await producer.back(view().cwd, id);
+    return `${production(id)!.title} is one version back. Say it again to go further.`;
+  }
   async function stopEveryone(id: string, by: string) {
     const p = production(id);
     if (!p) return;
-    await producer.hold(id, `Stopped by ${by}. Say “keep going” when they may work again.`);
-    await watchRuns();
-    await Promise.all(p.crew.map((w) => running.get(w.id)).map((r) => r && shell.stopRun(r)));
-    await watchRuns();
+    await halt(id, `Stopped by ${by}. Say “keep going” when they may work again.`);
   }
   let panelKey = "";
   function gamePanel(id: string) {
@@ -1128,18 +1220,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const key = JSON.stringify([id, p, busy.map((w) => w.id), p.crew.map((w) => assignment(w.id))]);
     const open = modal.open && modal.dataset.game === id;
     if (open && (key === panelKey || modal.querySelector("textarea")?.value)) return;
-    dialog(p.title, progress(id));
+    dialog(p.title, progress(p));
     modal.dataset.game = id;
     panelKey = key;
-    const stages = flow(p);
-    const steps = el("ol", "b2-steps");
-    for (const [i, s] of stages.entries()) {
-      const at = stages.indexOf(p.stage);
-      const li = el("li", "", stageName(p, s));
-      li.dataset.state = p.status === "ready" || i < at ? "done" : i === at ? "now" : "next";
-      steps.append(li);
-    }
-    modal.append(steps);
     if (p.note) modal.append(el("div", "b2-warning", p.note));
     const row = el("div", "b2-row");
     const play = button(
@@ -1154,19 +1237,14 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     if (p.status === "paused" && party.mayAct) row.append(button("Keep going", () => command("resume", id)));
     if ((p.status === "working" || busy.length) && party.mayAct)
       row.append(button("Stop everyone", () => command("hold", id)));
+    if (p.playable && party.mayAct)
+      row.append(button("Undo", async () => announce(String(await party.ask("undo", { id })))));
+    if (party.owner) row.append(button("Open the code", () => openCode(p.folder)));
     modal.append(row);
-    const waiting = [...p.notes, ...p.next];
-    if (p.change || waiting.length) {
-      const asked = el("div", "b2-passed");
-      asked.append(el("strong", "", "You asked for"));
-      for (const text of [p.change, ...waiting.map((n) => n.text)].filter(Boolean))
-        asked.append(el("p", "", text));
-      modal.append(asked);
-    }
     modal.append(el("span", "b2-code", "The team"));
     const people = el("div", "b2-team");
-    const now = working(p);
     for (const w of p.crew) {
+      const job = jobOf(p, w.id);
       const chip = button(
         "",
         async () => {
@@ -1176,12 +1254,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         "b2-person",
       );
       const info = el("span");
-      const state = running.has(w.id)
-        ? "Working"
-        : now.includes(w) && p.runs[w.id] !== "done"
-          ? "About to start"
-          : nameOf(harnessOf(w));
-      info.append(el("strong", "", `${w.name}, ${w.role}`), el("small", "", w.does), el("small", "", state));
+      const state = running.has(w.id) ? "Working" : job ? "Starts soon" : "Free";
+      info.append(
+        el("strong", "", `${w.name}, ${w.role}`),
+        el("small", "", job && job.kind !== "part" ? doing(job) : w.does),
+        el("small", "", `${state}, on ${nameOf(harnessOf(w))}`),
+      );
+      chip.dataset.status = running.has(w.id) ? "Running" : "";
       chip.append(photo(casting(w.id, view()).look), info);
       people.append(chip);
     }
@@ -1268,13 +1347,13 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     cast(id, { harness, look });
     return id;
   }
-  // The agents of a new team: a mix of the PiG harnesses. Others' accounts only when asked for.
-  function usual(count: number) {
+  // The agents of a new team: the PiG harnesses whose work needed the least fixing so far, in turns. Others' accounts only when asked for.
+  function usual(fields: Field[], but = "") {
     const ready = view().harnesses.filter((h) => h.available !== false && !talksOnly(h.id));
     const pigs = ready.filter((h) => (members().find((m) => m.id === h.id)?.kind ?? "pig") === "pig");
-    return Array.from({ length: count }, (_, i) => {
-      return pigs[i % pigs.length]?.id ?? "pig-lumon";
-    });
+    const ids = pigs.map((h) => h.id);
+    const free = ids.filter((id) => id !== but);
+    return fields.map((field, i) => pick(field, free.length ? free : ids, teamModel(), i) ?? "pig-lumon");
   }
   async function produce(
     plan: { title: string; pitch: string; roles: (Role & { harness?: string })[]; folder?: string },
@@ -1285,7 +1364,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     const jobs: (Role & { harness?: string })[] = [lead, ...plan.roles, tester];
     const names = freshNames(jobs.length, takenNames()),
       looks = randomOutfits(jobs.length),
-      agents = usual(jobs.length);
+      agents = usual(jobs.map((j) => (j === lead ? "lead" : j === tester ? "qa" : j.craft)));
     const slug =
       title
         .toLowerCase()
@@ -1315,11 +1394,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     };
     directory.put(room);
     const model = teamModel();
-    await producer.start(
-      room.id,
-      { title, pitch, folder, model, crew, by },
-      plan.folder ? "ready" : "working",
-    );
+    await producer.start(room.id, { title, pitch, folder, model, crew, by }, !!plan.folder);
     await shell.refreshDurableConversations();
     void producer.tick(cwd).catch(error);
     return { id: room.id, crew };
@@ -1442,11 +1517,52 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         const { id, title } = game();
         permitGame(id);
         await producer.resume(id);
+        void producer.tick(view().cwd).catch(error);
         tell(`set ${title} going again`);
         return;
       }
-      case "fire":
-        return dismiss(worker(words("id", 40)).id);
+      case "rest":
+        return interrupt(worker(words("id", 40)).id);
+      case "drop": {
+        const { id } = worker(words("id", 40));
+        const at = productions().find(({ game }) => jobOf(game, id));
+        // Nobody can go on without the first version.
+        if (at && jobOf(at.game, id)?.kind === "start") return stopEveryone(at.id, who);
+        await producer.drop(id);
+        return interrupt(id);
+      }
+      // Clear enough to go straight to the one it is for.
+      case "wish": {
+        const { id, title } = game();
+        permitGame(id);
+        const crew = production(id)!.crew.filter((w) => w.part === "maker" && w.craft === args.craft);
+        const w = crew.find((w) => !jobOf(production(id)!, w.id)) ?? crew[0];
+        const { names, stop } = await producer.tell(id, words("text", 2000), w ? [w.id] : [], who);
+        await Promise.all(stop.map((r) => shell.stopRun(r).catch(() => {})));
+        void producer.tick(view().cwd).catch(error);
+        tell(`gave ${title} an idea`);
+        return `${listed(names)} is on it.`;
+      }
+      case "undo": {
+        const { id, title } = game();
+        const what = await undo(id);
+        tell(`took back the last change of ${title}`);
+        return what;
+      }
+      case "fire": {
+        const { id } = worker(words("id", 40));
+        mayFire(id, { permit, allowed });
+        return dismiss(id, who, String(args.why ?? "").slice(0, 600));
+      }
+      case "pick": {
+        const id = words("id", 40),
+          chosen = String(args.worker ?? "");
+        mayPick(chosen, { permit, allowed });
+        // "" sends all of them home.
+        return choose(id, chosen, who);
+      }
+      case "forget":
+        return forget(words("id", 40));
       case "play": {
         const show = {
           id: String(args.id ?? ""),
@@ -1485,25 +1601,99 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   }
   // End what somebody is doing, so that they hear the next message at once.
   async function interrupt(id: string) {
+    await producer.rest(id);
     const run = await currentRun(id);
     if (!run) return;
     await shell.stopRun(run);
     for (let i = 0; i < 40 && (await currentRun(id)); i++) await pause(150);
   }
-  async function dismiss(id: string) {
-    for (const { id: game, game: p } of productions()) {
-      const w = p.crew.find((w) => w.id === id);
-      if (!w) continue;
-      if (w.part !== "maker") throw new Error(`${p.title} can't do without its ${w.role}.`);
-      await producer.part(game, id);
-    }
-    await interrupt(id);
+  // Both start work, on what these people run on.
+  type Allow = Pick<May, "permit" | "allowed">;
+  function mayFire(id: string, { permit, allowed }: Allow) {
+    permit(assignment(id)?.model ?? teamModel());
+    allowed(casting(id, view()).harness);
+  }
+  function mayPick(id: string, { permit, allowed }: Allow) {
+    const c = interviews()
+      .flatMap(({ value }) => value.people)
+      .find((c) => c.id === id);
+    if (!c) return;
+    permit(c.model);
+    allowed(c.harness);
+  }
+  async function goodbye(id: string) {
     directory.assign(id);
     await shell.apiFetch(`/api/durable/conversations/${id}/archive`, {
       method: "POST",
       body: JSON.stringify({ archived: true }),
     });
     await shell.refreshDurableConversations();
+  }
+  async function dismiss(id: string, by: string, why = "") {
+    const conv = view().durableConversations.find((c) => c.id === id);
+    const name = personOf(conv?.title);
+    if (leaving().some((e) => e.id === id)) throw new Error(`${name} is packing already.`);
+    const at = productions().find(({ game }) => game.crew.some((w) => w.id === id));
+    const w = at?.game.crew.find((w) => w.id === id);
+    const { harness } = casting(id, view());
+    const model = assignment(id)?.model ?? at?.game.model ?? teamModel();
+    const worked = reports.has(name.toLowerCase());
+    let said = `${name} is out.`;
+    if (at && w?.part === "maker") await producer.part(at.id, id);
+    else if (at && w) {
+      // A game can't do without these two, so somebody else takes the desk at once, on another agent.
+      const [next] = freshNames(1, takenNames());
+      const [agent] = usual([fieldOf(w)], harness);
+      const fresh = await hireAs(next, w, agent, randomOutfits(1)[0]);
+      directory.assign(
+        fresh,
+        directory.entries.find((r) => r.id === at.id),
+      );
+      await producer.swap(at.id, id, { ...w, id: fresh, name: next, harness: agent });
+      said += ` ${next} is the new ${w.role.toLowerCase()}.`;
+    }
+    await interrupt(id);
+    directory.assign(id);
+    const role = w?.role ?? conv?.title?.split(/ [—-] /)[1] ?? "Game maker";
+    const game = at && { id: at.id, title: at.game.title };
+    try {
+      if (!worked) throw new Error("There is nothing to look back at.");
+      await staff.exit({ id, name, role, field: w ? fieldOf(w) : "play" }, game, by, why, harness, model);
+      said += ` ${name} writes down what the next one should know.`;
+    } catch {
+      await goodbye(id);
+    }
+    // What the director said counts even if nobody has anything to add.
+    await shell.refreshDurableConversations();
+    void producer.tick(view().cwd).catch(error);
+    return said;
+  }
+  // The end of an interview: one of them starts, or all of them go.
+  async function choose(interview: string, chosen: string, by: string) {
+    const at = interviews().find((i) => i.id === interview)?.value;
+    const c = await staff.decide(view().cwd, interview, chosen);
+    if (!at || !c) return "Nobody got the job.";
+    const p = production(at.game);
+    if (!p) return `${c.name} is your new ${at.job.role.toLowerCase()}.`;
+    const used = new Set(p.crew.map((w) => w.file));
+    let { file } = at.job;
+    for (let n = 2; used.has(file); n++) file = at.job.file.replace(/\.js$/, `-${n}.js`);
+    directory.assign(
+      c.id,
+      directory.entries.find((r) => r.id === at.game),
+    );
+    await producer.join(at.game, {
+      ...at.job,
+      file,
+      id: c.id,
+      name: c.name,
+      part: "maker",
+      harness: c.harness,
+    });
+    const text = `${c.name} got the job as ${at.job.role} with a trial that was liked. Put the same quality into the game: ${at.job.does}`;
+    await producer.tell(at.game, text, [c.id], by);
+    void producer.tick(view().cwd).catch(error);
+    return `${c.name} is your new ${at.job.role.toLowerCase()} on ${p.title}, and starts right away.`;
   }
 
   // What the directors and the floor manager said last, so that "it" and "her" mean something.
@@ -1563,28 +1753,22 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         ...all.map(({ id, game: p }) => ({
           title: p.title,
           they_stand_here: id === room,
-          status: `${progress(id)}${p.note ? `. ${p.note}` : ""}`,
+          status: `${progress(p)}${p.note ? `. ${p.note}` : ""}`,
           can_be_played: built(id),
           has_video: !!p.result?.recordingPath,
           ...(id === room || all.length < 3 ? { pitch: p.pitch.slice(0, 700) } : {}),
           last_playtest: p.result ? (p.result.passed ? "passed" : "found problems") : "none yet",
-          wanted_but_not_done_yet: [
-            p.change,
-            ...p.notes.map((n) => n.text),
-            ...p.next.map((n) => n.text),
-          ].filter(Boolean),
+          wanted_but_not_done_yet: p.jobs.filter((j) => j.kind === "wish").map((j) => j.text.slice(0, 300)),
           team: p.crew.map((w) => ({
             name: w.name,
             role: w.role,
             does: w.does,
             agent: nameOf(harnessOf(w)),
             now: running.has(w.id)
-              ? "working"
-              : p.status !== "working"
-                ? "free"
-                : p.runs[w.id] === "done"
-                  ? "finished their part"
-                  : "waiting for their turn, has not started",
+              ? `working: ${doing(jobOf(p, w.id) ?? { kind: "wish", text: "talking to a director" }).slice(0, 160)}`
+              : jobOf(p, w.id)
+                ? "starts soon"
+                : "free",
             ...(id === room ? { last_report: reports.get(w.name.toLowerCase())?.summary.slice(0, 260) } : {}),
           })),
         })),
@@ -1597,6 +1781,26 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       models: view()
         .models.filter((m) => usable(() => may.permit(m.id)))
         .map((m) => m.id),
+      research: research()
+        .slice(0, 4)
+        .map(({ asked: r }) => ({
+          asked: r.question,
+          by: r.name,
+          ...(r.status === "done"
+            ? { found: r.short, ideas: r.ideas.map((i, n) => `${n + 1}. ${i.title}: ${i.do}`.slice(0, 500)) }
+            : { found: r.status === "working" ? "still looking" : "nothing" }),
+        })),
+      interviews: interviews().map(({ value }) => ({
+        job: value.job.role,
+        candidates: value.people.map((c) => ({
+          name: c.name,
+          agent: nameOf(c.harness),
+          showed: c.state === "working" ? "still at it" : c.summary || "nothing",
+        })),
+      })),
+      rules_of_the_studio: lessons()
+        .filter(({ value }) => value.rule)
+        .map(({ value }) => value.text),
       last_said: talked.slice(-5),
       said,
     };
@@ -1638,18 +1842,40 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       if (!found) throw new Error(`There is no agent called ${name} here.`);
       return may.installed(found.id);
     };
-    const hear = async (id: string, text: string, ids: string[]) => {
-      const { when, names, stop } = await producer.tell(view().cwd, id, text, ids, who);
+    const hear = async (id: string, text: string, ids: string[], big = false) => {
+      const { names, waits, stop } = await producer.tell(id, text, ids, who, big);
       await Promise.all(stop.map((r) => shell.stopRun(r).catch(() => {})));
       const they = listed(names);
       facts.push(
-        when === "now"
-          ? `${they} ${names.length > 1 ? "are" : "is"} on it.`
-          : when === "later"
-            ? `${they} will do that as soon as it is their turn.`
-            : "This round is nearly done, so the team does that right after it.",
+        waits
+          ? `${they} will do that as soon as there is a first version.`
+          : `${they} ${names.length > 1 ? "are" : "is"} on it.`,
       );
       void producer.tick(view().cwd).catch(error);
+    };
+    // Somebody with nothing to do, from this game first. The studio hires when everybody is busy.
+    const asked = new Set<string>();
+    const scout = async (names: string[]) => {
+      const idle = (d: Desk) =>
+        !asked.has(d.id) &&
+        !running.has(d.id) &&
+        !talksOnly(d.harness) &&
+        !interviews().some(({ value }) => value.people.some((c) => c.id === d.id)) &&
+        !productions().some(({ game }) => jobOf(game, d.id)) &&
+        !research().some((r) => r.asked.status === "working" && r.asked.who === d.id);
+      const team = production(here)?.crew ?? [];
+      const placed = (d: Desk) => productions().some(({ game }) => game.crew.some((w) => w.id === d.id));
+      const found =
+        names.map(somebody).find(idle) ??
+        everybody.find((d) => idle(d) && team.some((w) => w.id === d.id && w.part === "maker")) ??
+        everybody.find((d) => idle(d) && !placed(d));
+      if (found) return found;
+      const job: Role = { role: "Researcher", does: "Finds things out", craft: "words", file: "notes.js" };
+      const [name] = freshNames(1, takenNames());
+      const [harness] = usual([job.craft]);
+      const id = await hireAs(name, job, harness, randomOutfits(1)[0]);
+      await shell.refreshDurableConversations();
+      return { id, name, role: job.role, harness };
     };
     for (const a of orders.actions) {
       try {
@@ -1665,8 +1891,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
               .filter((w) => w.part === "maker")
               .map((w) => `${w.name}, the ${w.role.toLowerCase()}`);
             facts.push(
-              `${a.title} is on. ${first.name} builds the first playable version` +
-                (team.length ? `, then ${listed(team)} add their parts.` : "."),
+              `${a.title} is on. ${first.name} makes a rough first version` +
+                (team.length ? `, then everybody builds at once: ${listed(team)}.` : "."),
             );
             lastGame = answer.go = id;
             break;
@@ -1682,6 +1908,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
               id,
               a.text,
               ids.map((w) => w.id),
+              a.big,
             );
             lastGame = id;
             if (!here) answer.go = id;
@@ -1689,21 +1916,16 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           }
           case "talk": {
             const w = somebody(a.worker);
-            const at = all.find(({ game }) =>
-              working(game).some((c) => c.id === w.id && game.runs[c.id] !== "done"),
-            );
-            if (at) await hear(at.id, a.text, [w.id]);
-            else {
-              answer.talk = { worker: w.id, text: a.text };
-              facts.push(`Here is ${w.name}.`);
-            }
+            // Somebody busy answers too, and goes on with the work after it.
+            answer.talk = { worker: w.id, text: a.text };
+            facts.push(`Here is ${w.name}.`);
             break;
           }
           case "hire": {
             may.permit(teamModel());
             const id = a.game || here ? await need(a.game) : "";
             const [name] = freshNames(1, takenNames());
-            const harness = agentFor(a.agent) ?? usual(3)[2];
+            const harness = agentFor(a.agent) ?? usual([a.craft])[0];
             const { role, does, craft } = a;
             const used = new Set(production(id)?.crew.map((w) => w.file));
             let file = a.file;
@@ -1722,10 +1944,56 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
               await hear(id, `${name} joined as ${role}. Add what they make to the game: ${does}`, [worker]);
             break;
           }
+          case "interview": {
+            const id = a.game || here ? await need(a.game) : "";
+            const wanted = a.candidates.length ? a.candidates : [{}, {}, {}];
+            // Different agents, so that there is something to choose between.
+            const spread: string[] = [];
+            const people = [];
+            for (const [i, c] of wanted.entries()) {
+              const named = agentFor(c.agent);
+              const harness = named ?? usual([a.craft, a.craft, a.craft, a.craft])[i];
+              const rest = agents.filter((h) => !ownAccount(h.id) && !spread.includes(h.id));
+              const use = !named && !c.model && spread.includes(harness) && rest[0] ? rest[0].id : harness;
+              spread.push(use);
+              const model = may.permit(
+                c.model ? may.model(closest(view().models, c.model, (m) => m.id)?.id) : teamModel(),
+              );
+              people.push({ harness: may.installed(use), model });
+            }
+            const names = freshNames(people.length, takenNames()),
+              looks = randomOutfits(people.length);
+            const all = [];
+            for (const [i, c] of people.entries()) {
+              const worker = await hireAs(names[i], a, c.harness, looks[i]);
+              cast(worker, { model: c.model });
+              all.push({ ...c, id: worker, name: names[i] });
+            }
+            await shell.refreshDurableConversations();
+            const { role, does, craft, file } = a;
+            await staff.invite({ role, does, craft, file }, id, production(id)?.pitch ?? "", who, all);
+            facts.push(`${listed(names)} do a trial right now. I tell you when you can look at it.`);
+            break;
+          }
+          case "pick": {
+            const all = interviews().flatMap(({ id, value }) => value.people.map((c) => ({ id, c })));
+            const found = closest(all, a.worker, ({ c }) => c.name);
+            if (!found) throw new Error(`${a.worker} is not here for an interview.`);
+            mayPick(found.c.id, may);
+            facts.push(await choose(found.id, found.c.id, who));
+            break;
+          }
           case "fire": {
             const w = somebody(a.worker);
-            await dismiss(w.id);
-            facts.push(`${w.name} has left the building.`);
+            mayFire(w.id, may);
+            facts.push(await dismiss(w.id, who, a.why));
+            break;
+          }
+          case "remember": {
+            const fields: (Field | "all")[] = ["lead", "qa", "art", "sound", "levels", "play", "words"];
+            const field = fields.find((f) => f === a.field) ?? "all";
+            learn({ text: a.text, field, game: a.game ? find(a.game) : "", from: who, rule: true });
+            facts.push("I wrote that down. Everybody it is for reads it before they start.");
             break;
           }
           case "switch": {
@@ -1750,6 +2018,21 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
             facts.push(
               `${everyone ? "Everybody works" : listed(people.map((d) => d.name)) + (people.length > 1 ? " work" : " works")} on ${to} from ${busy ? "the next task" : "now"} on.`,
             );
+            break;
+          }
+          case "research": {
+            const id = a.game ? find(a.game) : here;
+            const w = await scout(a.who);
+            asked.add(w.id);
+            const model = may.permit(assignment(w.id)?.model ?? teamModel());
+            await producer.research(view().cwd, a.question, who, w, may.installed(w.harness), model, id);
+            facts.push(`${w.name} looks into it and tells you.`);
+            break;
+          }
+          case "undo": {
+            const id = find(a.game);
+            if (!id) throw new Error("Which game do you mean?");
+            facts.push(await undo(id));
             break;
           }
           case "tools":
@@ -1805,7 +2088,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     // It tends to promise what has not happened, so beside an order its own words count only for the making of games.
     const own = !failed && orders.actions.every((a) => a.do === "new_game" || a.do === "change");
     answer.say =
-      [own && orders.say, ...facts].filter(Boolean).join(" ") || "I did not catch that. Say it again?";
+      [...new Set([own && orders.say, ...facts])].filter(Boolean).join(" ") ||
+      "I did not catch that. Say it again?";
     talked.push({ director: who, said, you: answer.say });
     if (talked.length > 8) talked.shift();
     return answer;
@@ -2036,13 +2320,9 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     // Stop it and give the intervention its own turn in the same conversation.
     intervening.add(id);
     try {
-      // The team waits for the director, and does not put somebody else to work meanwhile.
-      const at = productions().find(({ game }) => working(game).some((w) => w.id === id));
-      const name = desks.find((d) => d.id === id)?.name ?? "Somebody";
-      if (at && party.owner)
-        await producer.hold(at.id, `${name} was bonked. Say “keep going” when they may work again.`);
-      else if (at) await party.ask("hold", { id: at.id });
-      if (await currentRun(id)) await shell.stopRun(run).catch(() => {});
+      // Only this one stops. The others go on, and so does this one after the explanation.
+      if (party.owner) await interrupt(id);
+      else await party.ask("rest", { id });
       if (view().activeDurableId !== id) await shell.selectDurableConversation(id);
       // A stopped reply stays in the chat but not in the agent's own session. Quote its end.
       const last = view().messages.at(-1);
@@ -2129,10 +2409,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
         const stop = button(
           "Stop",
           async () => {
-            const at = productions().find(({ game }) => working(game).some((w) => w.id === id));
-            if (at) return command("hold", at.id);
-            const run = await currentRun(id);
-            if (run) await shell.stopRun(run);
+            await party.ask("drop", { id });
             await watchRuns();
           },
           "stop",
@@ -2142,26 +2419,36 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
           stop,
           button("Change", () => change(id, desk.name)),
           button("Send away", () => reassign(desk)),
+          ...(party.owner ? [button("Full chat", fullChat)] : []),
         );
-        if (job?.part === "maker" || !job)
-          row.append(
-            button("Fire", () => {
-              dialog(`Fire ${desk.name}?`, desk.role);
-              modal.append(
-                el("p", "", "Their work stays in the game."),
-                button(
-                  "Fire them",
-                  async () => {
-                    await party.ask("fire", { id });
-                    modal.close();
-                    closeDesk();
-                    notify(`${desk.name} has left the building.`);
-                  },
-                  "primary",
-                ),
-              );
-            }),
-          );
+        row.append(
+          button("Fire", () => {
+            dialog(`Fire ${desk.name}?`, desk.role);
+            const why = el("textarea");
+            why.rows = 2;
+            why.maxLength = 600;
+            why.placeholder = "Why? The next one reads this. You can leave it empty.";
+            why.ariaLabel = "Why";
+            modal.append(
+              el(
+                "p",
+                "",
+                `Their work stays in the game. ${desk.name} writes down what the next one should know.${job && job.part !== "maker" ? " Somebody new takes over at once." : ""}`,
+              ),
+              why,
+              button(
+                "Fire them",
+                async () => {
+                  const said = String(await party.ask("fire", { id, why: why.value.trim() }));
+                  modal.close();
+                  closeDesk();
+                  announce(said);
+                },
+                "primary",
+              ),
+            );
+          }),
+        );
       }
       drawer.replaceChildren(header, meta, about, el("div", "b2-history"), row);
     }
@@ -2250,23 +2537,147 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     model.onchange = () => store.set("model", model.value);
     return field("New teams think with", model);
   }
+  // Who comes, who shows what they can do, and what the studio has learned about good work.
   function hire() {
     const here = directory.current();
-    dialog("Who do we need?", here ? here.name : "Main office");
+    dialog("Staff", here ? here.name : "Main office");
+    const body = el("div", "b2-staff");
+    for (const { id, value } of interviews()) {
+      body.append(el("span", "b2-code", `Here for ${value.job.role}`));
+      const cards = el("div", "b2-games");
+      for (const c of value.people) {
+        const box = el("section", "b2-game"),
+          row = el("div", "b2-row");
+        const say = { working: "Working on the trial…", failed: "Had nothing to show.", done: c.summary }[
+          c.state
+        ];
+        box.append(
+          poster(picture(c.shot), c.name),
+          el("strong", "", c.name),
+          el("small", "", `${nameOf(c.harness)}${ownAccount(c.harness) ? "" : `, ${nameOfModel(c.model)}`}`),
+          el("p", "", say),
+        );
+        if (c.state === "done") row.append(button("Try it", () => openGame({ folder: c.folder }, "game")));
+        if (c.state === "done" && party.mayAct)
+          row.append(
+            button(
+              "Hire",
+              async () => {
+                const said = String(await party.ask("pick", { id, worker: c.id }));
+                modal.close();
+                announce(said);
+              },
+              "primary",
+            ),
+          );
+        box.append(row);
+        cards.append(box);
+      }
+      body.append(cards);
+      if (party.mayAct)
+        body.append(
+          button("None of them", async () => {
+            await party.ask("pick", { id, worker: "" });
+            hire();
+          }),
+        );
+    }
     const agents = harnessSelect(
       view().harnesses.filter((h) => h.available !== false && !talksOnly(h.id)),
       "",
     );
-    agents.prepend(new Option("Whoever is best", "", true, true));
-    modal.append(
-      ...ask("Somebody who makes huge boss fights…", "Hire", (text) => {
-        const on = agents.value ? ` Put them on the agent "${nameOf(agents.value)}".` : "";
-        return order(`Hire one new person${here ? "" : " without a game"}: ${text}.${on}`);
-      }),
-      field("Runs on", agents),
-    );
-    modal.querySelector("textarea")?.focus();
+    agents.prepend(new Option("Whoever does this best", "", true, true));
+    const where = here ? "" : " without a game";
+    const [text, row] = ask("Somebody who makes huge boss fights…", "Hire", (text) => {
+      const on = agents.value ? ` Put them on the agent "${nameOf(agents.value)}".` : "";
+      return order(`Hire one new person${where}: ${text}.${on}`);
+    });
+    const box = text as HTMLTextAreaElement;
+    const trial = button("Interview three", () => {
+      if (!box.value.trim()) return box.focus();
+      modal.close();
+      void order(`Interview three people for this job${where}: ${box.value.trim()}`).catch(error);
+    });
+    trial.title =
+      "Three people do a small piece of the real work at the same time. You play it and pick one.";
+    row.insertBefore(trial, row.lastChild);
+    if (party.mayAct) body.append(text, row, field("Runs on", agents));
+    const rules = lessons();
+    if (rules.length) {
+      const list = el("details", "b2-list");
+      list.open = true;
+      list.append(el("summary", "", "What everybody is told before they start"));
+      for (const { id, value: l } of rules) {
+        const line = el("div", "b2-row"),
+          info = el("span");
+        const whom = l.game
+          ? (production(l.game)?.title ?? "an old game")
+          : l.field === "all"
+            ? "everybody"
+            : crafts[l.field];
+        info.append(
+          el("strong", "", l.text),
+          el("small", "", `${l.rule ? "Rule by" : "Learned by"} ${l.from}, for ${whom}`),
+        );
+        line.append(info);
+        if (party.mayAct)
+          line.append(
+            button("Forget", async () => {
+              await party.ask("forget", { id });
+              hire();
+            }),
+          );
+        list.append(line);
+      }
+      body.append(list);
+    }
+    const record = marks();
+    if (record.length) {
+      const list = el("details", "b2-list");
+      list.append(
+        el("summary", "", "Whose work was right the first time"),
+        el(
+          "p",
+          "",
+          "Counted by the studio. New teams are made of those who do best, once there is enough to go by.",
+        ),
+      );
+      for (const r of record.sort((a, b) => b.mark.jobs - a.mark.jobs)) {
+        const { jobs, broke, bugs, undone, failed } = r.mark;
+        const wrong = [
+          broke && `${broke} broke the playtest`,
+          bugs && `${bugs} ${bugs === 1 ? "bug" : "bugs"} found`,
+          undone && `${undone} taken back`,
+          failed && `${failed} never done`,
+        ].filter(Boolean);
+        const line = el("div", "b2-row"),
+          info = el("span");
+        info.append(
+          el("strong", "", `${nameOf(r.harness)}${r.model ? `, ${nameOfModel(r.model)}` : ""}`),
+          el(
+            "small",
+            "",
+            `${crafts[r.field]}: ${jobs} done${wrong.length ? `, ${listed(wrong as string[])}` : ", nothing wrong"}`,
+          ),
+        );
+        line.append(info);
+        list.append(line);
+      }
+      body.append(list);
+    }
+    modal.append(body);
+    if (!interviews().length) box.focus();
   }
+  const crafts: Record<Field | "all", string> = {
+    all: "everybody",
+    lead: "lead engineers",
+    qa: "testers",
+    art: "artists",
+    sound: "sound people",
+    levels: "level makers",
+    play: "gameplay people",
+    words: "writers",
+  };
   function syncGear() {
     batButton.ariaPressed = String(gear === "bat");
     gunButton.ariaPressed = String(gear === "gun");
@@ -2312,11 +2723,12 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     closeDesk();
     scene?.jump("spawn");
   });
-  const recruit = control("hire", "Hire", "H", () => hire());
+  const recruit = control("hire", "Staff", "H", () => hire());
   const greenlight = control("game", "New game", "N", newGame);
   greenlight.className = "primary";
   const wall = control("games", "Games", "P", games);
-  actions.append(walk, home, wall, recruit, greenlight);
+  const found = control("ideas", "Ideas", "R", ideas);
+  actions.append(walk, home, wall, found, recruit, greenlight);
   dock.append(batButton, gunButton);
   const hint = el("div", "b2-hint");
   container.append(hint);
@@ -2338,7 +2750,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     KeyH: recruit,
     KeyN: greenlight,
     KeyP: wall,
-    KeyR: wall,
+    KeyR: found,
   };
   // Intercept Escape before native <dialog> closes and leaks the key to scene.ts.
   window.addEventListener(

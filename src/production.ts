@@ -407,20 +407,21 @@ export class Producer {
   private mark(cwd: string, id: string) {
     return run(this.shell, cwd, `mkdir -p .lumon/stages && touch ${this.marker(id)}`);
   }
-  // A run can end well with nothing done, for example on a harness without file tools. Look at the files.
+  // A run can end well with nothing done, for example on a harness without file tools. Look at the files. Somebody
+  // who found theirs good as it is has at least filed a report.
   private async undelivered(cwd: string, id: string, p: Production) {
     const team = teamAt(p, p.stage);
     const files =
       p.stage === "core" ? ["index.html", "DESIGN.md"] : p.stage === "fix" ? [] : team.map((w) => w.file);
     if (!files.length) return;
-    // The lead may have left these two files as they were.
-    const fresh = p.stage === "core" ? "" : `|| { [ -e "$m" ] && [ -z "$(find "$f" -newer "$m")" ]; }`;
-    const { output } = await run(
-      this.shell,
-      cwd,
-      `m=${this.marker(id)}; for f in ${files.map((file) => quote(`${p.folder}/${file}`)).join(" ")}; do ` +
-        `if [ ! -e "$f" ] ${fresh}; then echo "$f"; fi; done`,
-    );
+    const checks = files.map((file, i) => {
+      const path = quote(`${p.folder}/${file}`);
+      // The lead may have left these two files as they were.
+      if (p.stage === "core") return `[ -e ${path} ] || echo ${path}`;
+      const made = `{ [ ! -e "$m" ] || [ -n "$(find ${path} ${quote(reportFile(team[i].name))} -newer "$m" 2>/dev/null)" ]; }`;
+      return `{ [ -e ${path} ] && ${made}; } || echo ${path}`;
+    });
+    const { output } = await run(this.shell, cwd, [`m=${this.marker(id)}`, ...checks].join("; "));
     const missing = files.find((file) => output.split("\n").includes(`${p.folder}/${file}`));
     return missing && (team.find((w) => w.file === missing) ?? team[0]);
   }

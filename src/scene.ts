@@ -466,13 +466,16 @@ export async function createScene(
         resetInput();
         return;
       }
-      if (
-        e.defaultPrevented ||
-        callbacks.paused() ||
-        (e.target instanceof HTMLElement && e.target.closest("input,textarea,select,[contenteditable=true]"))
-      )
-        return;
-      if (e.code.startsWith("Arrow")) e.preventDefault();
+      const at = e.target instanceof HTMLElement ? e.target : undefined;
+      if (at?.closest("input,textarea,select,[contenteditable=true]")) return;
+      const taken = e.defaultPrevented,
+        paused = callbacks.paused();
+      // The PiG Roam app lets macOS beep for every key, and every repeat of a held one, that the page does not claim.
+      // Space and the arrows still press buttons and scroll while something is open.
+      const letter = e.key.length === 1 && e.key !== " ";
+      if (letter || (!paused && (e.code.startsWith("Arrow") || (e.key === " " && !at?.closest("button,a")))))
+        e.preventDefault();
+      if (taken || paused) return;
       if (e.repeat) return;
       wakeSound();
       if (e.code === "Escape") {

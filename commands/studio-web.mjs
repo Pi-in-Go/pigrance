@@ -163,8 +163,8 @@ async function get(asked, folder) {
   );
 }
 async function look(address) {
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const { launch } = await import("./lib/browser.mjs");
+  const browser = await launch();
   try {
     const tab = await browser.newPage({ viewport: { width: 1280, height: 800 } });
     await tab.goto(page(address), { waitUntil: "load", timeout: 20_000 }).catch((e) => {
@@ -227,9 +227,11 @@ try {
     if (all.length)
       console.log("\nAll free to use. Take one with: .lumon/bin/studio-web get <id> <game folder>");
   } else if (action === "get") await get(first, more);
-  else if (action === "found") await found(first);
-  else needs("");
-  process.exit();
+  else if (action === "found") {
+    await found(first);
+    // The input may still be open.
+    process.exit();
+  } else needs("");
 } catch (e) {
   console.error(`Error: ${e.message}`);
   process.exit(1);

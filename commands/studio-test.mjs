@@ -211,6 +211,38 @@ async function play(page, still, steps) {
 }
 
 let site, game;
+// However it ends, whoever waits for the result gets one.
+let over = false;
+async function finish(said = failures, before) {
+  if (over) return;
+  over = true;
+  result.failures = said;
+  await Promise.race([before, delay(before ? 3000 : 0)]);
+  result.states = [...seen];
+  result.passed = said.length === 0;
+  if (token) {
+    const dir = ".lumon/playtests";
+    await mkdir(dir, { recursive: true });
+    await writeFile(`${dir}/.${token}`, JSON.stringify(result));
+    await rename(`${dir}/.${token}`, `${dir}/${token}.json`);
+  } else {
+    // Gone before it is written out, it would be cut short.
+    const text = JSON.stringify(result, null, 2) + "\n";
+    await new Promise((done) => process.stdout.write(text, done));
+  }
+  process.exit(result.passed ? 0 : 1);
+}
+async function giveUp(why) {
+  // What fails from here on fails because the browser closes.
+  const said = [...failures, why];
+  const closed = game?.browser.close().catch(() => {});
+  void finish(said, closed);
+}
+const late = setTimeout(
+  () => void giveUp("The playtest did not come to an end. The game probably stopped answering."),
+  LIMIT + MASH + 40_000,
+);
+process.on("unhandledRejection", (e) => void giveUp(String(e?.message ?? e).split("\n")[0]));
 try {
   site = await serve(folder);
   // A game from before this studio has none yet. Random keys still say something.
@@ -275,12 +307,5 @@ try {
   await game?.browser.close();
   site?.close();
 }
-result.states = [...seen];
-result.passed = failures.length === 0;
-if (token) {
-  const dir = ".lumon/playtests";
-  await mkdir(dir, { recursive: true });
-  await writeFile(`${dir}/.${token}`, JSON.stringify(result));
-  await rename(`${dir}/.${token}`, `${dir}/${token}.json`);
-} else console.log(JSON.stringify(result, null, 2));
-process.exit(result.passed ? 0 : 1);
+clearTimeout(late);
+await finish();

@@ -277,12 +277,26 @@ export function voiceOf(name: string) {
   for (const ch of name) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619);
   return voices[(hash >>> 3) % voices.length];
 }
-// The whole of it is an order to be quiet or to stop.
+const bare = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+// The studio tells people to say these, so they never depend on what the floor manager makes of them. "Keep going" can
+// name a game.
 export const isStop = (text: string) =>
   /^(?:(?:ok|okay|please|hey|no)\s+)?(?:stop(?: it| stop| please)?|be quiet|quiet|shut up|cancel|never ?mind)$/.test(
-    text
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}\s]/gu, " ")
-      .replace(/\s+/g, " ")
-      .trim(),
+    bare(text),
   );
+export function goOn(text: string) {
+  const words = /\b(?:keep (?:it )?going|go on|carry on|continue|resume)\b/;
+  const said = bare(text);
+  if (!words.test(said)) return;
+  const game = said
+    .replace(words, " ")
+    .replace(/\b(?:ok|okay|please|hey|now|with|on)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { game };
+}

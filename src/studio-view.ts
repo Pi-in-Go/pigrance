@@ -43,7 +43,7 @@ import {
 } from "./production";
 import { closest, consult, MANAGER_HARNESS } from "./manager";
 import { forget, interviews, leaving, learn, lessons, marks, pick, Staff, type Field } from "./staff";
-import { isStop, MANAGER, NoMicrophone, Voice, voiceOf } from "./voice";
+import { goOn, isStop, MANAGER, NoMicrophone, Voice, voiceOf } from "./voice";
 import { quote, run, store, uid } from "./store";
 import { portrait, type Look } from "./characters";
 import { Party, type Args } from "./party";
@@ -1416,6 +1416,8 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
   // Everything only the owner's window can do. Invited directors ask for it by name, so every value
   // here may come from another person's browser and is checked before it is used.
   async function perform(action: string, args: Args, who: string, person?: string): Promise<unknown> {
+    // Right after opening, the saved studio is still on its way.
+    for (let i = 0; i < 150 && !store.ready; i++) await pause(100);
     if (!store.ready) throw new Error("The studio is still opening. Try again.");
     const mine = !person;
     const permit = (id: string) => {
@@ -1730,6 +1732,23 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
       if (production(id)?.status !== "working") return { say: "Nobody is working right now." };
       await stopEveryone(id, who);
       return { say: `Everybody on ${production(id)!.title} has stopped.` };
+    }
+    const on = goOn(said);
+    if (on) {
+      const paused = productions().filter(({ game }) => game.status === "paused");
+      const named = on.game && paused.find(({ game }) => game.title.toLowerCase() === on.game);
+      const one =
+        named ||
+        (on.game
+          ? undefined
+          : (paused.find((g) => g.id === (here || lastGame)) ??
+            (paused.length === 1 ? paused[0] : undefined)));
+      if (one) {
+        may.permitGame(one.id);
+        await producer.resume(one.id);
+        void producer.tick(view().cwd).catch(error);
+        return { say: `${one.game.title} goes on.` };
+      }
     }
     const all = productions();
     const agents = view().harnesses.filter((h) => h.available !== false && !talksOnly(h.id));

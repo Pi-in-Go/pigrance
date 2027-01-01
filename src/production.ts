@@ -103,6 +103,8 @@ export interface Production {
   round: number;
   test: string;
   tested: number;
+  // How often the playtest itself went missing, for example because the computer slept.
+  lost: number;
   result?: Playtest;
   // The port of the PiG Roam those runs are in. Another one with this project open does not know them.
   at?: string;
@@ -671,6 +673,10 @@ export class Producer {
       result = { passed, failures: some, unsure, screenshotPath, recordingPath, framesPerSecond };
     } catch {
       if (Date.now() - p.tested < 180_000) return;
+      if ((p.lost ?? 0) < 2)
+        return void (await this.edit(id, (now) =>
+          now.test === p.test ? { ...now, test: "", lost: (now.lost ?? 0) + 1 } : undefined,
+        ));
       return this.stop(id, "The studio's own playtest never finished. Say “keep going” to run it again.");
     }
     const first = p.crew.find((c) => c.part === "lead")!,
@@ -686,7 +692,7 @@ export class Producer {
     }
     const next = await this.edit(id, (now) => {
       if (now.test !== p.test || now.jobs.length) return;
-      const after = { ...now, result, test: "" };
+      const after = { ...now, result, test: "", lost: 0 };
       if (result.passed) {
         const hunt = now.hunt && qa;
         const puzzled = !now.looked && qa && result.unsure?.length;
@@ -738,6 +744,7 @@ export class Producer {
       at: location.port,
       note: "",
       test: "",
+      lost: 0,
       changed: true,
     }));
   }
@@ -881,6 +888,7 @@ export class Producer {
       round: 0,
       test: "",
       tested: 0,
+      lost: 0,
     };
     await store.claim(prefix + id, p, undefined);
     // So that the first change to it can be taken back too.

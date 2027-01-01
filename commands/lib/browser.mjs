@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { promisify } from "node:util";
 import { once } from "node:events";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -28,10 +29,34 @@ async function tidy(dir) {
     if (!shown.some((text) => text.includes(name))) await rm(`${dir}/${name}`, { force: true });
 }
 
+// A stopped worker is killed with everything it started, except for the browser, which would then run for ever. So each
+// carries the process it belongs to, and whoever starts the next one ends those left alone.
+const MINE = "--pigrance-process=";
+export async function launch() {
+  const { stdout } = await promisify(execFile)("ps", ["-axo", "pid=,args="], { maxBuffer: 1 << 26 }).catch(
+    () => ({ stdout: "" }),
+  );
+  for (const line of stdout.split("\n")) {
+    const [, pid, owner] = new RegExp(`^\\s*(\\d+) .*${MINE}(\\d+)`).exec(line) ?? [];
+    if (!pid) continue;
+    try {
+      process.kill(Number(owner), 0);
+    } catch (e) {
+      if (e.code === "ESRCH")
+        try {
+          process.kill(Number(pid), "SIGKILL");
+        } catch {
+          // It went with the one before.
+        }
+    }
+  }
+  return chromium.launch({ channel: "chrome", headless: true, args: [MINE + process.pid] });
+}
+
 // Open a game in a fresh browser that can reach nothing but the game's own origin.
 export async function openGame(url) {
   const { origin } = new URL(url);
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 960, height: 540 }, serviceWorkers: "block" });
     const errors = [];

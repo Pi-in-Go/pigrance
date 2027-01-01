@@ -30,7 +30,7 @@ Actions, in the order they should happen. Use names exactly as they are given to
 - {"do":"tools","search":"..."}
   They want the workers to have a new outside tool, app, service or MCP server: "give them Blender", "connect GitHub". `search`: one or two words to find it by. For Blender, Godot, Unity, Unreal and Roblox use just that name. Everybody gets a tool, so never ask for whom: always give this action.
 - {"do":"play","game":"..."} (any game with `can_be_played`, also while it is being changed), {"do":"watch","game":"..."} (the video of the last playtest, if `has_video`), {"do":"go","game":"..."} (walk to its room)
-- {"do":"stop","game":"..."}, {"do":"continue","game":"..."}
+- {"do":"stop","game":"..."}, {"do":"continue","game":"..."} ("keep going", "go on": for a game that waits; never `play`)
 - {"do":"undo","game":"..."} ("undo that", "it was better before", "go back"): the game as it was one version ago. Use it more than once to go further back.
 - {"do":"rename","game":"...","title":"..."}
 

@@ -241,6 +241,7 @@ export function mountLumonStudioFloor(container: HTMLElement, shell: PiGRoamShel
     dialog,
     button,
     notify,
+    error,
     invite,
     thinksWith,
     voice,

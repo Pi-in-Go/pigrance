@@ -155,7 +155,6 @@ export const LUMON_CSS = `
 .b2 .b2-team small {white-space:normal}
 .b2-ask {justify-content:space-between}
 .b2-about {display:grid;gap:8px;max-height:45%;overflow:auto;flex:none;font-size:13px}
-.b2-list .b2-row[data-asked=true] {background:#dcebe0;border-radius:6px;padding:8px}
 .b2-list .b2-row {flex-wrap:nowrap}
 .b2-list .b2-row>span {flex:1}
 .b2-list .b2-row>a {flex:none;font-size:13px}

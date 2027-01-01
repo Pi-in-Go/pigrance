@@ -16,6 +16,7 @@ interface Host {
   dialog(title: string, code: string): void;
   button(label: string, action: () => unknown, cls?: string): HTMLButtonElement;
   notify(message: string): void;
+  error(reason: unknown): void;
   invite(): Promise<void>;
   // The choice of what new teams think with.
   thinksWith(): HTMLElement;
@@ -47,9 +48,11 @@ interface Found {
   id: string;
   title: string;
   about: string;
-  maker: string;
-  official: boolean;
+  // The address whose owner published it.
+  from: string;
   runs: string;
+  // It runs somewhere else.
+  online: boolean;
   needs: { name: string; about: string; secret: boolean }[];
 }
 interface Accounts {
@@ -525,8 +528,8 @@ export class Settings {
       this.added(),
     ]);
     const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const wanted = plain(search);
-    const asked = (t: Shelved) => !!wanted && (plain(t.title).includes(wanted) || wanted.includes(t.id));
+    const asked = (t: Shelved, wanted: string) =>
+      plain(`${t.title} ${t.about}`).includes(wanted) || wanted.includes(t.id);
     const card = (title: string, about: string, state: string, ...actions: HTMLElement[]) => {
       const row = el("div", "b2-row"),
         info = el("span");
@@ -559,7 +562,7 @@ export class Settings {
       await this.open("tools");
     };
     const games = el("div", "b2-list");
-    for (const t of shelf.sort((a, b) => Number(asked(b)) - Number(asked(a)))) {
+    const checked = shelf.map((t) => {
       const row = card(
         t.title,
         t.about,
@@ -571,9 +574,9 @@ export class Settings {
             ? host.button("Add", () => add(`take ${t.id}`, t.title, t.then), "primary")
             : link(`Get ${t.title}`, t.get),
       );
-      row.dataset.asked = String(asked(t));
       games.append(row);
-    }
+      return { t, row };
+    });
     const others = el("div", "b2-list");
     for (const { name, what } of have)
       if (!shelf.some((t) => t.id === name)) others.append(card(name, what, "", remove(name)));
@@ -593,59 +596,77 @@ export class Settings {
         await add(`own ${quote(name.value.trim())} ${quote(start.value.trim())}`, name.value.trim());
       }),
     );
-    const list = el("details", "b2-list"),
-      query = el("input"),
-      found = el("div", "b2-list"),
-      row = el("div", "b2-row");
-    query.placeholder = "What should it do?";
+    // One search for both: the checked ones first, then what anybody has published.
+    const query = el("input"),
+      found = el("div", "b2-settings"),
+      row = el("div", "b2-row"),
+      title = el("span", "b2-code", "Checked, for making games");
+    query.type = "search";
+    query.placeholder = "Search for a tool: Blender, sound, Discord…";
     query.ariaLabel = query.placeholder;
-    const look = host.button("Search", async () => {
-      if (!query.value.trim()) return query.focus();
-      const all = await this.answer<Found[]>(`.lumon/bin/studio-tools search ${quote(query.value.trim())}`);
-      found.replaceChildren(
+    query.value = search;
+    let turn = 0;
+    const find = async () => {
+      const text = query.value.trim(),
+        mine = ++turn;
+      const some = checked.filter(({ t, row }) => !(row.hidden = !!text && !asked(t, plain(text))));
+      title.hidden = games.hidden = !some.length;
+      found.replaceChildren();
+      host.modal.querySelector(":scope > .b2-warning")?.remove();
+      if (!text) return;
+      found.append(el("p", "", "Searching the public list…"));
+      const all = await this.answer<Found[]>(`.lumon/bin/studio-tools search ${quote(text)}`).catch((e) => {
+        if (mine !== turn) return [];
+        found.replaceChildren();
+        throw e;
+      });
+      // Somebody searched for something else meanwhile.
+      if (mine !== turn) return;
+      const list = el("div", "b2-list");
+      list.append(
         ...all.map((f) =>
           card(
             f.title,
             f.about,
-            `${f.official ? `By the makers, ${f.maker}` : `By ${f.maker}`}. ${f.runs}`,
+            `From ${f.from}. ${f.runs}`,
             host.button("Add", () => this.give(f, add)),
           ),
         ),
       );
-      if (!all.length) found.append(el("p", "", "Nothing found that can be started here."));
-    });
+      found.replaceChildren(
+        el("span", "b2-code", "From the public list, not checked"),
+        el(
+          "p",
+          "",
+          all.length
+            ? "Anybody can publish here. One that runs on this computer can do what you can do on it, and one online gets what your workers send it. Add only what you trust."
+            : "Nothing found that can be started here.",
+        ),
+        list,
+      );
+    };
+    const look = host.button("Search", () => void find().catch(host.error));
     query.onkeydown = (e) => {
       if (e.key === "Enter") look.click();
     };
+    // Cleared with its own cross.
+    query.oninput = () => query.value || look.click();
     const box = el("label");
     box.append(query);
     row.append(box, look);
-    list.append(
-      el("summary", "", "Search the public list of MCP servers"),
-      el(
-        "p",
-        "",
-        "Anybody can put a server on this list, and nobody checked them for you. A server can do what you can do on this computer, so add only what you trust.",
-      ),
-      row,
-      found,
-    );
-    if (search && !shelf.some(asked)) {
-      list.open = true;
-      query.value = search;
-      look.click();
-    }
+    if (search) look.click();
     return [
       el(
         "p",
         "",
         "Programs your workers can use beside their own. Games made here run in a browser. To work in a Godot, Unity, Unreal or Roblox project, talk to a worker at their desk.",
       ),
-      el("span", "b2-code", "For making games"),
+      row,
+      title,
       games,
+      found,
       ...(others.childElementCount ? [el("span", "b2-code", "Also connected"), others] : []),
       own,
-      list,
     ];
   }
   // Ask for what a server needs, such as a key, then add it.
@@ -671,7 +692,13 @@ export class Settings {
       ),
     );
     host.modal.append(
-      el("p", "", `By ${f.maker}. ${f.runs}. It can do what you can do on this computer.`),
+      el(
+        "p",
+        "",
+        `From ${f.from}. ${f.runs}. ${
+          f.online ? "It gets what your workers send it." : "It can do what you can do on this computer."
+        }`,
+      ),
       row,
     );
   }

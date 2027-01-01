@@ -56,9 +56,9 @@ Voice runs on the owner's computer, with `pi-speech` from Mario Zechner's [pi-ro
 
 ## Tools
 
-**Settings → Tools** has a short list for making games, each checked by hand: Blender, Godot, Unity, Unreal Engine and Roblox Studio. It says when the program itself is missing. Aseprite is not on it, because its best known server can't be installed safely by name. three.js, Phaser and Rapier need nothing: they come with the game kit.
+**Settings → Tools** has one search. First come a few tools for making games, each checked by hand: Blender, Godot, Unity, Unreal Engine and Roblox Studio. It says when the program itself is missing. Aseprite is not on it, because its best known server can't be installed safely by name. three.js, Phaser and Rapier need nothing: they come with the game kit.
 
-Below it you can connect your own MCP server or search the public list. Nobody checks that list for you, and a server can do what you can do on your computer.
+Then come results from the official MCP registry. Anybody can publish there and nobody checks it for you, and a server can do what you can do on your computer. The best known servers are often not on it, which is why the checked list exists. You can also connect any MCP server by its command or address.
 
 The studio builds and tests browser games. Workers can use the Godot, Unity, Unreal and Roblox tools when you talk to them at their desk, but the team, the playtest and **Play** do not work for such projects.
 

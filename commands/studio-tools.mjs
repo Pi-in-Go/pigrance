@@ -4,7 +4,7 @@
 //   studio-tools list                     [{name, what}]
 //   studio-tools shelf                    tools.json with what is here: [{id, title, about, installed, added, then, get, from}]
 //   studio-tools take <id>                add one from that shelf
-//   studio-tools search <words>           what the official MCP registry has: [{id, title, about, maker, official, runs, needs}]
+//   studio-tools search <words>           what the official MCP registry has: [{id, title, about, from, runs, online, needs}]
 //   studio-tools add <id> [{NAME:value}]  add one of those and try it: {name, works, why}
 //   studio-tools own <name> <command or address>
 //   studio-tools remove <name>
@@ -119,22 +119,50 @@ if (action === "shelf") {
     JSON.stringify((await mcp()).map(({ name, command, url }) => ({ name, what: url ?? command }))),
   );
 else if (action === "search") {
-  const word = first.trim().toLowerCase();
+  const words =
+    first
+      .toLowerCase()
+      .match(/[a-z0-9]+/g)
+      ?.slice(0, 4) ?? [];
+  if (!words.length) throw new Error("Search for a name or a word.");
+  const word = words.join("");
   const query = (search) => ask(new URLSearchParams({ search, version: "latest", limit: "100" }));
-  // The registry checks who owns a name, such as com.notion or io.github.github. The maker of a thing comes first.
-  const [all, makers] = await Promise.all([query(word), query(`.${word.replace(/\s+/g, "")}/`)]);
-  const found = [...new Map([...makers, ...all].map((s) => [s.name, s])).values()].flatMap((s) => {
+  // The registry looks at names only, for the exact letters. So ask for each word, and count here how many of them fit.
+  // It checks who owns a name, such as com.notion or io.github.github. The maker of a thing comes first.
+  const answers = await Promise.allSettled([`.${word}/`, ...words].map(query));
+  // One of them may be slow. What the others found is still of use.
+  if (answers.every((a) => a.status === "rejected")) throw answers[0].reason;
+  const all = answers.flatMap((a) => a.value ?? []);
+  // As a word of its own: "unity" is not in "community".
+  const fits = (text) => words.filter((w) => new RegExp(`(?<![a-z])${w}`, "i").test(text)).length;
+  const found = [...new Map(all.map((s) => [s.name, s])).values()].flatMap((s) => {
     const start = plan(s);
     if (!start) return [];
     const [maker, name] = s.name.split("/");
     const title = s.title || name;
-    const official = maker.split(".").at(-1) === word.replace(/\s+/g, "");
-    const rank = (official ? 4 : 0) + (title.toLowerCase().includes(word) ? 2 : 0) + (start.command ? 1 : 0);
+    // Only these two: anybody can own github.locker.
+    const official = maker === `com.${word}` || maker === `io.github.${word}`;
+    // The address whose owner published it, which is all the registry vouches for.
+    const from = maker.startsWith("io.github.")
+      ? `github.com/${maker.slice(10)}`
+      : maker.split(".").reverse().join(".");
+    const about = fits(`${s.name} ${title} ${s.description ?? ""}`);
+    if (about < Math.min(2, words.length) && !official) return [];
+    const rank = (official ? 20 : 0) + about * 4 + fits(title) * 2 + (start.command ? 1 : 0);
     const runs = start.url
       ? `Online, at ${new URL(start.url).host}`
       : `On this computer: ${start.command.join(" ")}`;
     return [
-      { id: s.name, title, about: s.description ?? "", maker, official, runs, needs: start.needs, rank },
+      {
+        id: s.name,
+        title,
+        about: s.description ?? "",
+        from,
+        runs,
+        online: Boolean(start.url),
+        needs: start.needs,
+        rank,
+      },
     ];
   });
   found.sort((a, b) => b.rank - a.rank);
